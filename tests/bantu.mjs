@@ -1,0 +1,176 @@
+// Menjalankan Lavora (build dengan fitur `uji`) dan mengendalikannya lewat soket. Di Linux memakai layar maya;
+// di Mac dan Windows memakai layar yang ada, tanpa tetikus dan papan ketik buatan.
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+export { sleep }
+const linux = process.platform === 'linux'
+export const BIN = fileURLToPath(new URL('../src-tauri/target/debug/lavora' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url))
+// Beberapa berkas uji bisa berjalan serentak, jadi tiap proses mendapat 50 nomor layar dan porta sendiri.
+let counter = (process.pid % 80) * 50
+// Semua situs uji ada di komputer ini, jadi proksi hanya mengaburkan sebab kegagalan.
+const withoutProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)))
+
+export async function until(what, run, ms = 15_000) {
+  const end = Date.now() + ms
+  let last
+  while (Date.now() < end) {
+    try { last = await run() } catch (e) { last = String(e) }
+    if (last && typeof last !== 'string') return last
+    if (typeof last === 'string' && !last.startsWith('Error')) return last
+    await sleep(60)
+  }
+  throw new Error(`Terlalu lama menunggu: ${what} (terakhir: ${JSON.stringify(last)})`)
+}
+
+/** Situs kecil untuk uji: { '/jalur': 'html' | (req, res) => void }. */
+export async function site(routes) {
+  const server = createServer((req, res) => {
+    const r = routes[req.url.split('?')[0]]
+    if (typeof r === 'function') return r(req, res)
+    res.writeHead(r === undefined ? 404 : 200, { 'content-type': 'text/html; charset=utf-8' })
+    res.end(r ?? '')
+  })
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+  const url = `http://127.0.0.1:${server.address().port}`
+  return { url, close: () => { server.closeAllConnections(); server.close() } }
+}
+
+export class Lavora {
+  static async start({ home, settings = { onboarded: true }, args = [], env = {}, size = '1280x820', wm = true, files = {} } = {}) {
+    const l = new Lavora()
+    l.home = home ?? mkdtempSync(join(tmpdir(), 'lavora-uji-'))
+    const n = ++counter + 100
+    const data = join(l.home, 'data', 'id.lavora.browser')
+    mkdirSync(data, { recursive: true })
+    mkdirSync(join(l.home, 'Downloads'), { recursive: true })
+    if (!home && settings) writeFileSync(join(data, 'pengaturan.json'), JSON.stringify(settings))
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(data, name), body)
+    l.data = data
+    l.display = `:${n}`
+    l.port = 21000 + n
+    if (linux) l.x = spawn('Xvfb', [l.display, '-screen', '0', `${size}x24`, '-nolisten', 'tcp'], { stdio: 'ignore' })
+    if (linux) await until('layar maya', () => { execFileSync('xdotool', ['getdisplaygeometry'], { env: { ...process.env, DISPLAY: l.display }, stdio: 'ignore' }); return true })
+    if (linux && wm) l.wm = spawn('openbox', ['--sm-disable'], { env: { ...process.env, DISPLAY: l.display, HOME: l.home }, stdio: 'ignore' })
+    l.env = {
+      ...withoutProxy, HOME: l.home, DISPLAY: l.display, LAVORA_UJI_PORT: String(l.port), LAVORA_UJI_DATA: data, TZ: 'Asia/Jakarta', LIBGL_ALWAYS_SOFTWARE: '1',
+      XDG_DATA_HOME: join(l.home, 'data'), XDG_CACHE_HOME: join(l.home, 'cache'), XDG_CONFIG_HOME: join(l.home, 'config'),
+      XDG_DOWNLOAD_DIR: join(l.home, 'Downloads'), NO_AT_BRIDGE: '1', ...env
+    }
+    mkdirSync(join(l.home, 'config'), { recursive: true })
+    writeFileSync(join(l.home, 'config', 'user-dirs.dirs'), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n')
+    try { await l.launch(args) } catch (e) {
+      l.#kill()
+      l.wm?.kill()
+      l.x?.kill()
+      throw new Error(`${e.message}\n${l.log}`)
+    }
+    return l
+  }
+
+  async launch(args = []) {
+    this.log = ''
+    // Bus sendiri, supaya beberapa uji serentak tidak saling dianggap peluncuran kedua.
+    const bus = join(this.home, 'bus')
+    const stdio = ['ignore', 'pipe', 'pipe']
+    this.p = linux
+      ? spawn('dbus-run-session', ['--', 'sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; exec "$@"', bus, BIN, ...args], { env: this.env, stdio, detached: true })
+      : spawn(BIN, args, { env: this.env, stdio })
+    for (const s of [this.p.stdout, this.p.stderr]) s.on('data', (d) => (this.log += d))
+    this.exited = new Promise((ok) => this.p.on('exit', ok))
+    await until('soket uji', () => this.#open(), linux ? 20_000 : 60_000)
+    await until('bilah sisi', async () => (await this.shell('document.querySelectorAll("[role=tab]").length')) > 0, linux ? 20_000 : 60_000)
+  }
+
+  #open() {
+    return new Promise((ok, no) => {
+      const c = connect(this.port, '127.0.0.1')
+      c.on('error', no)
+      c.on('connect', () => {
+        this.c = c
+        this.waiting = []
+        createInterface({ input: c }).on('line', (line) => this.waiting.shift()?.(JSON.parse(line)))
+        c.on('close', () => this.waiting.splice(0).forEach((f) => f({ error: 'soket tertutup' })))
+        ok(true)
+      })
+    })
+  }
+
+  async ask(q) {
+    const r = await new Promise((ok) => { this.waiting.push(ok); this.c.write(JSON.stringify(q) + '\n') })
+    if ('error' in r) throw new Error(r.error)
+    return r.ok
+  }
+
+  state(win) { return this.ask({ op: 'state', win }) }
+  views() { return this.ask({ op: 'views' }) }
+  command(arg, win) { return this.ask({ op: 'command', arg, win }) }
+  menu(arg) { return this.ask({ op: 'menu', arg }) }
+  windows() { return this.ask({ op: 'windows' }) }
+  async eval(label, arg) { return this.ask({ op: 'eval', label, arg }) }
+  async view(start) { return until(`webview ${start}`, async () => (await this.views()).find((v) => v.label.startsWith(start))?.label) }
+  async shell(js, win) { return this.eval(win ? `sisi-${win}` : `sisi-${(await this.windows()).at(-1)}`, js) }
+  async page(name, js) {
+    const label = await this.view(`dalam-${(await this.windows()).at(-1)}-${name}`)
+    await until('halaman ' + name, () => this.eval(label, '!!window.lavoraPeristiwa && !!document.querySelector("h1")'))
+    return this.eval(label, js)
+  }
+  /** Jalankan di situs yang sedang tampil. */
+  async web(js) { return this.eval(await this.view(`web-${(await this.windows()).at(-1)}-${(await this.state()).active}-`), js) }
+  async tab() { const s = await this.state(); return s.tabs.find((t) => t.id === s.active) }
+  async go(url) {
+    await this.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(url)}}) && 1`)
+    let since = 0
+    return until('halaman ' + url, async () => {
+      const t = await this.tab()
+      if (!t.url.startsWith(url) || t.loading || t.problem) return (since = 0) || false
+      // Judul tiba sesaat setelah halaman selesai dimuat; sampai saat itu yang tampil alamatnya.
+      since ||= Date.now()
+      return (!url.includes(t.title.split('/')[0]) || Date.now() - since > 700) && t
+    })
+  }
+
+  /** Jalankan Lavora sekali lagi pada bus yang sama, seperti mengeklik tautan di aplikasi lain. */
+  async second(...args) {
+    const env = { ...this.env, LAVORA_UJI_PORT: '', DBUS_SESSION_BUS_ADDRESS: readFileSync(join(this.home, 'bus'), 'utf8').trim() }
+    return new Promise((ok) => spawn(BIN, args, { env, stdio: 'ignore' }).on('exit', ok))
+  }
+  /** Sudut kiri atas isi jendela di layar; bingkai pengelola jendela tidak ikut dihitung. */
+  async origin() {
+    const id = this.x11('search', '--onlyvisible', '--name', 'Lavora$').split('\n').at(-1)
+    this.x11('mousemove', '--window', id, 0, 0)
+    const g = Object.fromEntries(this.x11('getmouselocation', '--shell').split('\n').map((r) => r.split('=')))
+    return { x: Number(g.X), y: Number(g.Y) }
+  }
+
+  x11(...args) { return execFileSync('xdotool', args.map(String), { env: this.env }).toString().trim() }
+  key(...keys) { this.x11('key', '--clearmodifiers', ...keys) }
+  type(text) { this.x11('type', '--delay', '12', text) }
+  click(x, y, button = 1) { this.x11('mousemove', Math.round(x), Math.round(y), 'click', button) }
+  shot(file) { execFileSync('import', ['-window', 'root', file], { env: this.env }) }
+
+  async quit() {
+    if (this.p.exitCode === null) await this.menu('keluar').catch(() => {})
+    await Promise.race([this.exited, sleep(5000)])
+    // Proses pembantu WebKit bisa hidup sebentar lebih lama daripada Lavora.
+    this.#kill()
+  }
+
+  #kill() {
+    try { linux ? process.kill(-this.p.pid, 'SIGKILL') : this.p.kill('SIGKILL') } catch {}
+  }
+
+  async stop({ keep = false } = {}) {
+    await this.quit()
+    this.wm?.kill()
+    this.x?.kill()
+    if (!keep) rmSync(this.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  }
+}

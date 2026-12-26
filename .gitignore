@@ -1,0 +1,13 @@
+node_modules/
+dist/
+rilis/
+situs/
+versi-electron/
+catatan.md
+src-tauri/target/
+src-tauri/gen/
+*.key
+*.p12
+.env*
+*.log
+.DS_Store

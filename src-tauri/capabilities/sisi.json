@@ -1,0 +1,1 @@
+{ "identifier": "sisi", "description": "Hanya bilah sisi yang boleh memerintah jendela dan tab.", "webviews": ["sisi-*"], "permissions": ["allow-shell"] }

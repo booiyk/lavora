@@ -1,0 +1,68 @@
+@import '../tokens.css';
+
+body { background: #1f2f35; color: #fff; overflow: hidden; }
+#foto { position: fixed; top: 0; bottom: 0; left: calc(-1 * var(--kiri, 268px)); width: calc(100vw + var(--kiri, 268px) + var(--kanan, 0px)); background-size: cover; }
+#foto::after { content: ''; position: absolute; inset: 0; background: var(--tirai); }
+.privat #foto { background: #172024; }
+.privat #foto::after { display: none; }
+
+main { position: relative; width: min(680px, calc(100vw - 48px)); margin: 0 auto; padding-top: clamp(20px, 14vh, 150px); }
+h1 {
+  margin: 0 0 26px 6px; min-height: 2.12em; font-size: clamp(30px, 5vw, 52px); line-height: 1.06; font-weight: 600; letter-spacing: -.035em; word-spacing: .04em;
+  text-wrap: balance; text-shadow: 0 1px 22px rgb(8 18 22 / .38);
+}
+
+#cari { position: relative; z-index: 2; border-radius: 30px; background: var(--kertas); color: var(--basal); box-shadow: 0 1px 2px rgb(8 18 22 / .16), 0 18px 48px -12px rgb(8 18 22 / .42); }
+.kolom-cari { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 9px; }
+#mesin { flex: none; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px 0 13px; border-radius: 21px; background: var(--sorot); font-size: 13.5px; font-weight: 600; }
+#mesin:is(:hover, [aria-expanded='true']) { background: var(--terpilih); }
+#mesin svg { color: var(--abu); }
+#mesin span:last-of-type { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cari-sekarang { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--danau-isi); color: #fff; transition: opacity .14s, transform .18s cubic-bezier(.22, .9, .26, 1); }
+#cari-sekarang:hover { background: #085a57; }
+input:placeholder-shown + #cari-sekarang { opacity: 0; transform: scale(.7); pointer-events: none; }
+#pilih-mesin { position: absolute; z-index: 3; left: 0; top: 68px; width: 236px; max-height: calc(100vh - 300px); min-height: 120px; overflow-y: auto; display: grid; gap: 1px; padding: 6px; border-radius: 18px; background: var(--kertas); box-shadow: 0 16px 44px rgb(8 18 22 / .34); }
+#pilih-mesin button { display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 11px; border-radius: 12px; text-align: left; }
+#pilih-mesin button:hover { background: var(--sorot); }
+#pilih-mesin span:not(.situs) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pilih-mesin [aria-checked='true'] { font-weight: 650; }
+#pilih-mesin svg { color: var(--danau); }
+@media (max-width: 460px) { #mesin span:last-of-type { display: none; } }
+.kolom-cari input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 17px; }
+.kolom-cari input::placeholder { color: var(--abu); opacity: 1; }
+#hasil { padding: 0 9px 10px; }
+#hasil .saran { height: 40px; border-radius: 20px; padding: 0 14px; }
+
+#situs-sering { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; margin: 24px -6px 0; transition: opacity .16s; }
+.mencari #situs-sering { opacity: 0; pointer-events: none; }
+.pintas { position: relative; min-width: 0; }
+.pintas a { display: grid; justify-items: center; gap: 8px; padding: 9px 4px 8px; border-radius: 18px; color: #fff; text-decoration: none; font-size: 12px; }
+.pintas a:hover { background: rgb(255 255 255 / .14); }
+.pintas-ikon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; background: rgb(255 255 255 / .96); box-shadow: 0 6px 16px -8px rgb(8 18 22 / .5); transition: transform .18s cubic-bezier(.22, .9, .26, 1); }
+.pintas a:hover .pintas-ikon { transform: translateY(-2px); }
+.nama { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 6px rgb(8 18 22 / .6); }
+.sembunyi { position: absolute; top: 3px; right: 6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: #1c282c; color: #fff; opacity: 0; }
+.pintas:hover .sembunyi, .sembunyi:focus-visible { opacity: 1; }
+@media (max-width: 640px) { #situs-sering { grid-template-columns: repeat(4, 1fr); } .pintas:nth-child(n + 5) { display: none; } }
+
+footer { position: fixed; left: 24px; right: 24px; bottom: 20px; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
+#sumber { display: grid; gap: 1px; max-width: 420px; font-size: 12.5px; line-height: 1.5; text-shadow: 0 1px 6px rgb(8 18 22 / .5); }
+#sumber strong { font-weight: 600; font-size: 13px; }
+#sumber a { color: rgb(255 255 255 / .86); text-decoration: none; }
+#sumber a:hover { text-decoration: underline; }
+#aksi { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.pil { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 15px 0 12px; border-radius: 17px; background: rgb(12 26 31 / .56); color: #fff; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.pil:hover { background: rgb(12 26 31 / .74); }
+.privat .pil { background: rgb(255 255 255 / .1); }
+
+#pilih { position: fixed; z-index: 3; right: 24px; bottom: 64px; width: 432px; max-width: calc(100vw - 48px); max-height: calc(100vh - 90px); overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; border-radius: 22px; background: var(--kertas); color: var(--basal); box-shadow: 0 16px 44px rgb(8 18 22 / .34); }
+#pilih button { padding: 4px 4px 6px; border-radius: 12px; text-align: left; font-size: 12px; }
+#pilih button:hover { background: var(--sorot); }
+#pilih button[aria-pressed='true'] { background: var(--terpilih); font-weight: 650; }
+#pilih img, .otomatis { display: block; width: 100%; aspect-ratio: 16/10; border-radius: 9px; object-fit: cover; margin-bottom: 6px; }
+.otomatis { display: grid; place-items: center; color: #fff; background: linear-gradient(100deg, #e0a27f, #5fa8a4 34%, #b5766f 68%, #1b2138); }
+#pilih button > span:last-child { display: block; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:focus-visible { outline-color: #fff; }
+#cari input:focus-visible { outline: 0; }
+#cari :focus-visible { outline-color: var(--danau); }
+#pilih :focus-visible { outline-color: var(--danau); }

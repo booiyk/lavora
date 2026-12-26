@@ -1,0 +1,84 @@
+{
+  "updated": "2026-12-26",
+  "summary": "Lavora tidak punya server, akun, atau pelacak. Data penjelajahan Anda disimpan di komputer Anda, dan kami tidak pernah menerimanya.",
+  "sections": [
+    {
+      "title": "Yang disimpan di komputer Anda",
+      "items": [
+        "Riwayat halaman yang dibuka, paling lama satu tahun.",
+        "Penanda, daftar unduhan, pengaturan, dan ukuran halaman yang Anda pilih untuk tiap situs.",
+        "Daftar tab dari sesi terakhir, supaya bisa dibuka lagi.",
+        "Cookie, cache, dan ikon dari situs yang Anda kunjungi.",
+        "Di Windows, kata sandi yang Anda setujui untuk disimpan. Penyimpanannya dikelola WebView2 dan dienkripsi untuk akun Windows Anda.",
+        "Di Mac, kata sandi yang Anda setujui untuk disimpan. Kata sandinya dienkripsi, dan kuncinya disimpan di Keychain milik macOS. Kata sandi hanya diisi setelah Anda memilih akunnya, dan tidak pernah lewat sambungan yang tidak terenkripsi, kecuali ke komputer Anda sendiri.",
+        "Jawaban Anda saat situs meminta kamera, mikrofon, atau lokasi.",
+        "Bila Anda membuat profil, semua ini disimpan terpisah untuk tiap profil. Menghapus profil menghapus datanya."
+      ],
+      "note": "Siapa pun yang bisa masuk ke akun komputer Anda dapat membuka data ini. Hapus kapan saja lewat Pengaturan, bagian Data penjelajahan."
+    },
+    {
+      "title": "Sambungan yang dibuat Lavora sendiri",
+      "items": [
+        "Pemeriksaan versi baru ke GitHub, beberapa saat setelah dibuka lalu tiap empat jam. Bila ada versi baru, berkasnya diunduh dari sana. GitHub melihat alamat IP Anda, seperti saat Anda membuka situs mereka. Bisa dimatikan di Pengaturan.",
+        "Ikon situs yang Anda buka, diambil langsung dari situs itu."
+      ],
+      "note": "Selain itu, sambungan hanya terjadi karena halaman yang Anda buka. Foto di halaman tab baru sudah tersimpan di dalam aplikasi."
+    },
+    {
+      "title": "Hanya saat Anda memintanya",
+      "items": [
+        "Impor membaca penanda dan riwayat 90 hari terakhir dari peramban yang Anda pilih, langsung di komputer ini. Kata sandi dan cookie tidak dibaca, dan tidak ada yang dikirim ke mana pun.",
+        "Terjemahan membuka Google Translate di tab baru. Google menerima alamat halaman itu dan mengambil isinya sendiri.",
+        "Mode baca dan tangkapan layar dikerjakan di komputer Anda. Tangkapan disimpan di folder unduhan."
+      ]
+    },
+    {
+      "title": "Terminal",
+      "items": [
+        "Terminal menjalankan shell di komputer Anda dengan hak akun Anda, sama seperti Terminal bawaan. Lavora tidak menyimpan atau mengirim isinya. Yang diingat hanya shell dan folder terakhirnya, kecuali di jendela privat.",
+        "Riwayat perintah dicatat oleh shell itu sendiri, juga bila terminalnya dibuka di jendela privat.",
+        "Situs web tidak bisa membuka terminal atau mengirim perintah ke sana.",
+        "\"Buka juga di Terminal\" memakai sambungan di dalam komputer Anda, dengan kunci acak yang hanya bisa dibaca akun Anda."
+      ]
+    },
+    {
+      "title": "Mesin web dari sistem",
+      "items": [
+        "Di Windows, halaman ditampilkan oleh WebView2 buatan Microsoft. Komponen ini dapat mengirim data diagnostik ke Microsoft sesuai pengaturan Windows Anda, dan Lavora tidak bisa mematikannya.",
+        "Di Windows, SmartScreen memeriksa apakah alamat yang Anda buka berbahaya. Untuk itu Microsoft menerima alamat tersebut. Pemeriksaan ini aktif sejak awal, disebutkan di layar pertama, dan bisa dimatikan di Pengaturan, bagian Keamanan.",
+        "Di Mac, halaman ditampilkan oleh WebKit buatan Apple. Peringatan situs penipuan mengikuti bawaan sistem."
+      ]
+    },
+    {
+      "title": "Iklan dan pelacak",
+      "items": [
+        "Lavora memblokir permintaan ke sekitar 170 domain yang khusus melayani iklan atau pelacakan. Daftarnya ada di dalam aplikasi, jadi tidak ada alamat yang dikirim ke mana pun untuk diperiksa.",
+        "Bila sebuah situs jadi bermasalah, matikan pemblokiran untuk situs itu lewat ikon gembok di kolom alamat."
+      ]
+    },
+    {
+      "title": "Pencarian",
+      "items": [
+        "Saran saat Anda mengetik dibuat dari tab, penanda, dan riwayat di komputer Anda. Ketikan tidak dikirim ke mana pun.",
+        "Setelah Anda menekan Enter, kata pencarian dikirim ke mesin pencari yang Anda pilih dan tunduk pada kebijakan privasi mereka."
+      ]
+    },
+    {
+      "title": "Jendela privat",
+      "items": [
+        "Riwayat, cookie, cache, izin situs, dan daftar unduhan dibuang setelah jendela privat terakhir ditutup.",
+        "Kata sandi yang Anda ketik tidak ditawarkan untuk disimpan. Yang sudah tersimpan tetap bisa dipilih.",
+        "Berkas yang diunduh dan penanda yang Anda buat tetap ada.",
+        "Situs, kantor atau sekolah, dan penyedia internet tetap bisa melihat kunjungan Anda."
+      ]
+    },
+    {
+      "title": "Yang perlu Anda ketahui",
+      "items": [
+        "Pemblokir tidak menangkap semuanya. Iklan yang dilayani situs itu sendiri, seperti di YouTube, tetap tampil.",
+        "Tidak ada pemeriksa yang mengenali semua situs penipuan. Periksa alamat situs sebelum memasukkan kata sandi atau data kartu.",
+        "Pilihan \"Selalu pakai sambungan terenkripsi\" berlaku untuk alamat yang Anda buka. Di Mac, tautan http di dalam halaman bisa sempat menghubungi situsnya tanpa enkripsi sebelum dialihkan."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+// Tab tidur, pemblokir, unduhan, kelompok tab, dan bilah yang diciutkan.
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test } from 'node:test'
+import { Lavora, site, sleep, until } from './bantu.mjs'
+
+const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
+let web
+let ads = 0
+before(async () => {
+  web = await site({
+    '/': page('Beranda'),
+    '/satu': page('Satu'),
+    '/panjang': page('Panjang', '<div style="height:5000px">isi</div><script>sessionStorage.kunci ??= "nilai " + Date.now()</script>'),
+    '/tulis': page('Tulis', '<textarea autofocus style="position:fixed;inset:0;width:100%;height:100%"></textarea>'),
+    '/beriklan': page('Beriklan', `<script>const i = new Image(); i.onload = () => { document.title = 'Iklan tampil' }; i.onerror = () => { document.title = 'Iklan diblokir' }
+      i.src = 'http://iklan-uji.localhost:' + location.port + '/iklan.svg?' + Math.random()</script>`),
+    '/iklan.svg': (_q, res) => { ads++; res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>') },
+    '/lambat': (_q, res) => {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 4_000_000, 'content-disposition': 'attachment; filename="besar.bin"' })
+      let n = 0
+      const send = setInterval(() => { res.write(Buffer.alloc(100_000, 1)); if (++n === 40) { clearInterval(send); res.end() } }, 100)
+      res.on('close', () => clearInterval(send))
+    }
+  })
+})
+const folder = mkdtempSync(join(tmpdir(), 'lavora-unduhan-'))
+after(() => { web.close(); rmSync(folder, { recursive: true, force: true }) })
+
+const call = (l, name, arg) => l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:${JSON.stringify(name)},arg:${JSON.stringify(arg)}}) && 1`)
+const live = async (l) => (await l.views()).filter((v) => v.label.startsWith('web-')).length
+const named = async (l, title) => (await l.state()).tabs.find((t) => t.title === title)
+const open = async (l, path, base = web.url) => { await l.command('tab-baru'); return l.go(base + path) }
+const asleep = (l, title) => until(title + ' tidur', async () => (await named(l, title)).asleep)
+
+test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) => {
+  const uji = (name, { cepat = 60, ...options }, run) => t.test(name, { timeout: 60_000 }, async () => {
+    const l = await Lavora.start({ env: { LAVORA_UJI_CEPAT: String(cepat) }, ...options })
+    try { await run(l) } catch (e) { e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n'); throw e } finally { await l.stop() }
+  })
+  const saved = (more) => ({ settings: { onboarded: true, ...more } })
+  await Promise.all([
+    uji('tab tidur lalu bangun di tempat semula', saved({ memory: 'hemat' }), async (l) => {
+      await l.go(web.url + '/')
+      await l.go(web.url + '/panjang')
+      const key = await l.web('scrollTo(0, 1800), sessionStorage.kunci')
+      await open(l, '/satu')
+      await asleep(l, 'Panjang')
+      assert.equal(await live(l), 1, 'webview-nya benar-benar ditutup')
+      assert.ok(await l.shell('!!document.querySelector("[role=tab].tidur")'))
+      await call(l, 'activate', (await named(l, 'Panjang')).id)
+      await until('gulir kembali', async () => Math.abs(await l.web('scrollY') - 1800) < 3)
+      assert.equal(await l.web('sessionStorage.kunci'), key, 'data sesi tetap ada')
+      assert.ok((await l.state()).canBack)
+      await l.command('kembali')
+      await until('mundur melewati tidur', async () => { const x = await l.tab(); return x.url === web.url + '/' && !x.loading && (await l.state()).canForward })
+      await l.command('maju')
+      await until('maju lagi', async () => (await l.tab()).url.endsWith('/panjang') && !(await l.state()).canForward)
+    }),
+
+    uji('tulisan yang belum dikirim dan situs pilihan tidak ditidurkan', saved({ memory: 'hemat', awakeSites: ['localhost'] }), async (l) => {
+      await l.go(web.url + '/tulis')
+      const at = await l.origin()
+      l.click(700 + at.x, 400 + at.y)
+      l.type('surat')
+      await until('terketik', async () => (await l.web('document.querySelector("textarea").value')) === 'surat')
+      await open(l, '/', web.url.replace('127.0.0.1', 'localhost'))
+      await open(l, '/panjang')
+      await open(l, '/satu')
+      await asleep(l, 'Panjang')
+      await sleep(5000)
+      assert.equal((await named(l, 'Tulis')).asleep, false, 'tulisan aman')
+      assert.equal((await named(l, 'Beranda')).asleep, false, 'situs pilihan tetap bangun')
+    }),
+
+    uji('banyak tab, sedikit yang hidup', saved({ memory: 'otomatis' }), async (l) => {
+      for (let i = 0; i < 10; i++) await open(l, '/satu?' + i)
+      await until('batas', async () => (await live(l)) <= 4)
+      assert.equal((await l.state()).tabs.length, 11)
+      await call(l, 'activate', (await l.state()).tabs[2].id)
+      await until('bangun', async () => { const x = await l.tab(); return !x.asleep && !x.loading && (await l.web('document.title')) === 'Satu' })
+    }),
+
+    uji('tidak tidur bila dimatikan, kecuali diminta', saved({ memory: 'mati' }), async (l) => {
+      for (let i = 0; i < 5; i++) await open(l, '/satu?' + i)
+      await sleep(8000)
+      assert.equal(await live(l), 5)
+      await l.command('tidurkan')
+      await until('semua tidur', async () => (await live(l)) === 1)
+    }),
+
+    uji('iklan diblokir, dengan pengecualian per situs', { cepat: 1 }, async (l) => {
+      await l.go(web.url + '/beriklan')
+      await until('diblokir', async () => (await l.tab()).title === 'Iklan diblokir')
+      assert.equal(ads, 0, 'permintaannya tidak pernah sampai')
+      await call(l, 'allow-ads', true)
+      await until('diizinkan', async () => (await l.tab()).title === 'Iklan tampil')
+      assert.equal(ads, 1)
+      await call(l, 'allow-ads', false)
+      await until('diblokir lagi', async () => (await l.tab()).title === 'Iklan diblokir')
+    }),
+
+    uji('unduhan: kemajuan, batal, ulang, dan folder pilihan', { cepat: 1, ...saved({ downloadDir: folder }) }, async (l) => {
+      await l.go(web.url + '/')
+      await l.web(`location.href = ${JSON.stringify(web.url + '/lambat')}, 1`)
+      await l.command('unduhan')
+      await until('persen', () => l.page('unduhan', 'Number(document.querySelector("[role=progressbar]")?.ariaValueNow ?? document.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")) > 3'))
+      assert.match(await l.page('unduhan', 'document.body.innerText'), /dari 4/)
+      await l.page('unduhan', '[...document.querySelectorAll("button")].find(b => b.textContent === "Batalkan").click()')
+      await until('batal', () => l.page('unduhan', 'document.body.innerText.includes("Dibatalkan")'))
+      await sleep(1500)
+      assert.ok(!(await l.page('unduhan', 'document.body.innerText.includes("terputus")')), 'tetap tercatat dibatalkan')
+      await l.page('unduhan', '[...document.querySelectorAll("button")].find(b => b.textContent === "Unduh lagi").click()')
+      const file = join(folder, 'besar.bin')
+      await until('selesai', async () => existsSync(file) && statSync(file).size === 4_000_000)
+      await l.command('unduhan')
+      await until('selesai tercatat', () => l.page('unduhan', 'document.body.innerText.includes("Pindahkan")'))
+    }),
+
+    uji('kelompok tab: menurut situs, dilipat, dan bertahan', saved({ memory: 'mati', startup: 'restore' }), async (l) => {
+      await l.go(web.url + '/')
+      await open(l, '/satu')
+      await open(l, '/panjang', web.url.replace('127.0.0.1', 'localhost'))
+      await open(l, '/satu?2', web.url.replace('127.0.0.1', 'localhost'))
+      await l.command('kelompokkan')
+      const heads = () => l.shell('[...document.querySelectorAll(".kelompok .nama")].map(e => e.textContent)')
+      await until('dua kelompok', async () => (await heads()).length === 2)
+      assert.deepEqual(await heads(), ['127.0.0.1', 'Localhost'])
+      await l.shell('document.querySelector(".kelompok").click()')
+      await until('terlipat', () => l.shell('[...document.querySelectorAll("#daftar-tab [role=tab], [role=tab]")].filter(e => !e.offsetParent).length === 2'))
+      await call(l, 'group-rename', { from: 'Localhost', to: 'Kerja: utama' })
+      await until('nama baru', async () => (await heads())[1] === 'Kerja: utama')
+      await l.quit()
+      await l.launch()
+      await until('kembali setelah dibuka ulang', async () => (await heads()).join() === '127.0.0.1,Kerja: utama')
+      assert.deepEqual((await l.state()).folded, ['127.0.0.1'])
+    }),
+
+    uji('bilah diciutkan dan melebar saat mengetik alamat', { cepat: 1 }, async (l) => {
+      await l.go(web.url + '/')
+      const left = async () => (await l.views()).find((v) => v.label.startsWith('web-')).x
+      const wide = await left()
+      l.key('ctrl+shift+b')
+      await until('ciut', async () => (await left()) === 60)
+      const over = await l.shell('[...document.querySelectorAll("body *")].filter(e => e.offsetParent && getComputedStyle(e).position !== "fixed" && e.getBoundingClientRect().right > 61 && !e.closest("svg,#alam")).map(e => e.id || e.className || e.tagName)')
+      assert.deepEqual(over, [], 'tidak ada yang terpotong')
+      l.key('ctrl+l')
+      await until('melebar', async () => (await left()) === wide)
+      await sleep(300)
+      l.type('satu')
+      await until('terketik', async () => (await l.shell('document.querySelector("#alamat input").value')).startsWith('satu'))
+      l.key('Escape')
+      l.key('Escape')
+      await until('ciut lagi', async () => (await left()) === 60)
+      l.key('ctrl+shift+b')
+      await until('lebar', async () => (await left()) === wide)
+    })
+  ])
+})

@@ -1,0 +1,1 @@
+{ "identifier": "terminal", "description": "Hanya halaman terminal yang boleh memerintah shell komputer.", "webviews": ["dalam-*-terminal"], "permissions": ["allow-terminal"] }

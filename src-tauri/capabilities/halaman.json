@@ -1,0 +1,1 @@
+{ "identifier": "halaman", "description": "Halaman lavora:// saja. Webview situs (web-*, popup-*) tidak punya izin apa pun.", "webviews": ["dalam-*"], "permissions": ["allow-page"] }

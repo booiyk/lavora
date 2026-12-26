@@ -1,0 +1,36 @@
+@import '../tokens.css';
+@import '../../node_modules/@xterm/xterm/css/xterm.css';
+
+:root { --layar: light-dark(#fbfcfc, #131b1f); }
+/* Warna terminal bisa berbeda dari tema Lavora; kepala dan menunya ikut terminal. */
+[data-layar='terang'] { color-scheme: light; }
+[data-layar='gelap'] { color-scheme: dark; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--layar); overflow: hidden; }
+header { display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 10px 0 18px; }
+header svg { color: var(--abu); }
+h1 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aksi { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 15px; font-weight: 600; white-space: nowrap; }
+.aksi:hover, .aksi[aria-expanded='true'] { background: var(--sorot); }
+.aksi[aria-pressed='true'] { background: var(--terpilih); }
+.aksi[aria-pressed='true'] svg { color: var(--danau); }
+.aksi:disabled { opacity: .5; }
+.pilihan { position: relative; }
+#shell { position: absolute; z-index: 20; top: 34px; right: 0; min-width: 210px; max-height: calc(100vh - 70px); overflow-y: auto; padding: 5px; border-radius: 14px; background: var(--kertas); box-shadow: 0 0 0 1px var(--garis), 0 12px 32px rgb(8 20 24 / .22); }
+#shell button { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 11px; border-radius: 10px; text-align: left; }
+#shell button:hover, #shell button:focus-visible { background: var(--sorot); outline: 0; }
+#shell hr { margin: 5px 11px; border: 0; border-top: 1px solid var(--garis); }
+#cari { position: absolute; z-index: 10; top: 48px; right: 16px; display: flex; align-items: center; gap: 2px; width: min(360px, calc(100vw - 32px)); height: 40px; padding: 0 5px 0 14px; border-radius: 20px; background: var(--kertas); box-shadow: 0 0 0 1px var(--garis), 0 8px 24px rgb(8 20 24 / .18); }
+#cari input { flex: 1; min-width: 0; border: 0; background: none; outline: 0; }
+#cari output { padding: 0 6px; color: var(--abu); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#cari .ikon { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 15px; color: var(--abu); }
+#cari .ikon:hover { background: var(--sorot); color: var(--basal); }
+#layar { min-height: 0; overflow: hidden; }
+#layar .xterm { height: 100%; padding: 2px 4px 8px 18px; }
+/* Latar bawaan xterm hitam dan terlihat di sela tepinya. */
+#layar .xterm-viewport { background: none; }
+/* Layar lain yang menentukan ukuran: isinya tidak ditarik memenuhi halaman. */
+.luar #layar { overflow: auto; }
+.luar #layar .xterm { height: auto; width: max-content; }
+#kabar { display: flex; align-items: center; gap: 12px; margin: 0 12px 12px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--sorot); }
+#kabar span { flex: 1; }
+@media (max-width: 520px) { .aksi span { display: none; } }

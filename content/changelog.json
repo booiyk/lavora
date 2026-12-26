@@ -1,0 +1,294 @@
+[
+  {
+    "version": "0.10.0-beta.8",
+    "date": "2026-12-26",
+    "title": "Melengkapi versi Mac",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Mac: unduhan bisa dijeda dan dilanjutkan, selama situsnya mendukung.",
+          "Mac: Lavora menawarkan untuk menyimpan kata sandi setelah Anda masuk ke sebuah situs, lalu mengisinya saat Anda memilih akun di kolom masuk.",
+          "Mac: kata sandi tersimpan bisa disalin atau dihapus di Pengaturan. Menyalin meminta Touch ID atau kata sandi Mac.",
+          "Mac: permintaan kamera, mikrofon, dan lokasi tampil di bilah kiri. Jawabannya diingat untuk tiap situs dan bisa dicabut di Pengaturan."
+        ]
+      },
+      {
+        "kind": "Diperbaiki",
+        "items": [
+          "Mac: situs sekarang bisa meminta lokasi Anda."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Mengambil alih jendela Terminal yang sudah Anda buka sendiri. Sesi bersama harus dimulai dari Lavora.",
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Di Mac: mengisi kata sandi di jendela pop-up dan di formulir yang disematkan dari situs lain."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.7",
+    "date": "2026-12-26",
+    "title": "Terminal yang lebih lengkap",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Cari teks di terminal dengan Ctrl+Shift+F, atau Command+F di Mac.",
+          "Terminal mengingat foldernya. Terminal yang dibuka lagi, juga setelah Lavora ditutup, mulai di folder terakhir dengan shell yang sama.",
+          "Buka terminal di folder pilihan Anda dari menu di sebelah Terminal baru, atau langsung di folder sebuah unduhan.",
+          "Pilihan font, ukuran huruf, dan warna terminal di Pengaturan, lengkap dengan contohnya."
+        ]
+      },
+      {
+        "kind": "Diperbaiki",
+        "items": [
+          "Ketikan yang belum terkirim saat Anda pindah tab tidak lagi bisa masuk ke terminal lain."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Mengambil alih jendela Terminal yang sudah Anda buka sendiri. Sesi bersama harus dimulai dari Lavora.",
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Di Mac: jeda unduhan, penyimpan kata sandi, dan daftar izin situs."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.6",
+    "date": "2026-12-26",
+    "title": "Terminal di dalam peramban",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Terminal di dalam tab, memakai shell yang terpasang di komputer Anda: zsh atau bash di Mac, serta PowerShell, Command Prompt, Git Bash, dan Linux (WSL) di Windows. Buka dari ikon di bawah bilah kiri atau dengan Ctrl+`.",
+          "\"Buka juga di Terminal\" menampilkan sesi yang sama di jendela Terminal komputer Anda. Ketikan dan hasilnya muncul di keduanya.",
+          "Program di terminal tetap berjalan saat Anda pindah tab. Lavora bertanya dulu sebelum menutup terminal yang masih menjalankan sesuatu.",
+          "Terminal bisa ditaruh di samping halaman web dengan tampilan dua halaman."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Mengambil alih jendela Terminal yang sudah Anda buka sendiri. Sesi bersama harus dimulai dari Lavora.",
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Di Mac: jeda unduhan, penyimpan kata sandi, dan daftar izin situs."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.5",
+    "date": "2026-12-26",
+    "title": "Lebih rapat, lebih modern",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Mesin pencari bisa diganti langsung dari kolom pencarian di halaman tab baru."
+        ]
+      },
+      {
+        "kind": "Berubah",
+        "items": [
+          "Daftar tab dan penanda di bilah kiri lebih rapat, jadi lebih banyak tab terlihat sekaligus.",
+          "Bagian atas bilah kiri lebih ringkas, dan \"Tab baru\" menjadi baris pertama di daftar tab.",
+          "Semua ikon diganti dengan satu keluarga ikon baru. Bagian yang sedang aktif memakai ikon terisi.",
+          "Halaman tab baru, Pengaturan, dan halaman lain mendapat tampilan yang lebih bersih."
+        ]
+      },
+      {
+        "kind": "Diperbaiki",
+        "items": [
+          "Panah di menu pilihan sekarang sama di Mac dan Windows."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Di Mac: jeda unduhan, penyimpan kata sandi, dan daftar izin situs."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.4",
+    "date": "2026-12-26",
+    "title": "Dua halaman, mode baca, dan pindahan yang mudah",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Dua halaman berdampingan (Ctrl+Shift+E, atau ⇧⌘E di Mac). Lebarnya diatur dari bilah kiri, dan pasangannya diingat saat Anda membuka tab lain.",
+          "Impor penanda dan riwayat langsung dari Chrome, Edge, Brave, Vivaldi, Opera, Arc, atau Firefox.",
+          "Mode baca, yang menampilkan tulisan tanpa menu dan iklan (F9, atau ⇧⌘R di Mac).",
+          "Video mengambang di atas jendela lain (Alt+P, atau ⇧⌘P di Mac).",
+          "Tangkapan layar, untuk bagian yang terlihat atau seluruh halaman. Di Mac, seluruh halaman disimpan sebagai PDF.",
+          "Terjemahan halaman lewat Google Translate, hanya setelah Anda menyetujuinya.",
+          "Ukuran halaman diingat per situs.",
+          "Tab bisa dipindahkan ke jendela lain tanpa dimuat ulang.",
+          "Profil terpisah, misalnya untuk kerja dan pribadi. Di Mac membutuhkan macOS 14.",
+          "Mesin pencari buatan sendiri dengan kata kunci, dan pintasan papan ketik yang bisa diganti.",
+          "Pilihan untuk selalu memakai sambungan terenkripsi, dan pilihan mematikan pemeriksa ejaan.",
+          "Mac: tab yang bersuara sekarang bisa dibisukan."
+        ]
+      },
+      {
+        "kind": "Diperbaiki",
+        "items": [
+          "Windows: membuka tautan di tab baru dengan Ctrl+klik memunculkan pertanyaan \"tinggalkan situs ini?\" di halaman yang berisi tulisan belum tersimpan.",
+          "Menu di sisi kiri halaman Pengaturan hilang saat digulir."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Di Mac: jeda unduhan, penyimpan kata sandi, dan daftar izin situs."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.3",
+    "date": "2026-12-25",
+    "title": "Tetap ringan walau banyak tab",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Tab yang ditinggalkan tidur sendiri dan berhenti memakai memori. Saat dibuka lagi, posisi gulir, riwayat maju-mundur, dan data sesinya kembali. Tab yang bersuara, sedang mengunduh, atau berisi tulisan yang belum dikirim tidak ditidurkan.",
+          "Pemblokir iklan dan pelacak, aktif sejak awal dan bisa dimatikan per situs.",
+          "Kelompok tab dengan nama dan warna, yang bisa dilipat. Tab juga bisa dikelompokkan otomatis menurut situs.",
+          "Bilah kiri bisa diciutkan menjadi ikon saja (Ctrl+Shift+B, atau ⇧⌘B di Mac).",
+          "Unduhan menampilkan kemajuan, bisa dibatalkan dan diulang, dan folder tujuannya bisa dipilih. Di Windows juga bisa dijeda.",
+          "Windows: penyimpan kata sandi, peringatan situs berbahaya, dan daftar izin situs yang bisa dicabut. Semuanya ada di Pengaturan."
+        ]
+      },
+      {
+        "kind": "Berubah",
+        "items": [
+          "Bilah kiri memakai foto yang sudah dikaburkan sebelumnya, jadi tidak ada lagi pengaburan yang dihitung terus-menerus.",
+          "Judul tab mendapat ruang lebih lebar, dan penanda tampil lebih tenang supaya tidak tertukar dengan tab.",
+          "Halaman seperti Riwayat dan Pengaturan dilepas dari memori setelah ditinggalkan."
+        ]
+      },
+      {
+        "kind": "Diperbaiki",
+        "items": [
+          "Menekan panah lalu Enter dengan cepat di kolom alamat kadang mencari teksnya, bukan membuka saran yang dipilih."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Di Mac: jeda unduhan dan penyimpan kata sandi."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.2",
+    "date": "2026-12-25",
+    "title": "Bilah kiri yang lebih indah",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Foto halaman tab baru sekarang ikut mewarnai bilah kiri di semua halaman, dan tampak jelas di ruang kosong di bawah tab.",
+          "Tab aktif berpendar mengikuti warna ikon situsnya, dan alasnya meluncur saat Anda berpindah tab.",
+          "Folder penanda terbuka dan tertutup dengan halus, lengkap dengan jumlah isinya."
+        ]
+      },
+      {
+        "kind": "Berubah",
+        "items": [
+          "Kolom alamat, tab tersemat, dan tombol tab baru lebih besar dan lebih mudah diklik.",
+          "Riwayat, unduhan, dan pengaturan berada di dok yang mengambang di bagian bawah."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Ekstensi, penyimpan kata sandi, dan sinkronisasi antarperangkat.",
+          "Peringatan situs penipuan di Windows. Periksa alamat sebelum memasukkan kata sandi."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.10.0-beta.1",
+    "date": "2026-12-25",
+    "title": "Ditulis ulang dengan Rust, semuanya di sisi kiri",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Kolom alamat, penanda, dan semua tab sekarang berada di bilah kiri. Halaman web memakai seluruh tinggi jendela.",
+          "Lebar bilah bisa digeser, dan tab atau penanda bisa diseret untuk mengubah urutan. Seret tab ke bagian penanda untuk menyimpannya.",
+          "Folder penanda bisa dibuka langsung di bilah kiri.",
+          "Di Mac, versi baru juga diunduh dan dipasang sendiri, seperti di Windows."
+        ]
+      },
+      {
+        "kind": "Berubah",
+        "items": [
+          "Inti aplikasi ditulis ulang dengan Rust. Halaman web ditampilkan oleh WebKit di Mac dan WebView2 di Windows, yang ikut diperbarui bersama sistem.",
+          "Berkas pemasang Windows menyusut dari 129 MB menjadi sekitar 11 MB.",
+          "Izin kamera, mikrofon, lokasi, dan notifikasi sekarang ditanyakan oleh sistem atau mesin web."
+        ]
+      },
+      {
+        "kind": "Dihilangkan sementara",
+        "items": [
+          "Pengaturan izin per situs, pemeriksa ejaan, dan menu klik kanan khusus di halaman.",
+          "Jeda dan batalkan unduhan, serta pilihan bertanya lokasi simpan.",
+          "Membisukan tab di Mac.",
+          "Data dari versi 0.9 tidak ikut terbawa. Ekspor penanda di versi lama, lalu impor di versi ini."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Ekstensi, penyimpan kata sandi, dan sinkronisasi antarperangkat.",
+          "Peringatan situs penipuan di Windows. Periksa alamat sebelum memasukkan kata sandi."
+        ]
+      }
+    ]
+  },
+  {
+    "version": "0.9.0-beta.1",
+    "date": "2026-12-25",
+    "title": "Beta pertama",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Halaman tab baru dengan foto lanskap Indonesia yang berganti mengikuti pagi, siang, sore, dan malam.",
+          "Pencarian tab: temukan tab terbuka, tab yang baru ditutup, penanda, dan riwayat dari satu kolom.",
+          "Tab yang bisa disematkan, digeser, dibisukan, diduplikat, dan dibuka lagi setelah ditutup.",
+          "Riwayat dan penanda dengan pencarian, folder, serta impor dari Chrome, Edge, Firefox, dan Safari.",
+          "Jendela privat yang tidak menyimpan riwayat, cookie, atau daftar unduhan.",
+          "Izin kamera, mikrofon, lokasi, dan notifikasi yang ditanyakan per situs.",
+          "Pembaruan otomatis di Windows, dan pemberitahuan versi baru di Mac."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Ekstensi, penyimpan kata sandi, dan sinkronisasi antarperangkat.",
+          "Film berlisensi dari Netflix, Disney+, dan layanan serupa, karena modul DRM belum disertakan.",
+          "Peringatan otomatis untuk situs penipuan. Periksa alamat sebelum memasukkan kata sandi."
+        ]
+      }
+    ]
+  }
+]
