@@ -102,6 +102,8 @@ pub struct Tab {
     pub upgraded: String,
     /// Alamat yang diminta tetapi belum mulai tampil, dan berapa kali ia terlihat diam.
     pub waiting: Option<(String, u8)>,
+    /// Bertambah tiap kali tab ini menuju alamat lain.
+    pub turn: u32,
     pub recorded: String,
     /// Nama kelompoknya di bilah sisi; kosong berarti tidak berkelompok.
     pub group: String,
@@ -126,7 +128,7 @@ impl Tab {
     fn new(id: u32, url: &str) -> Self {
         Self {
             id, title: String::new(), url: url.into(), icon: None, pinned: false, loading: false, problem: None, web: None, zoom: 1.0,
-            opener: None, info: native::Info::default(), assumed_https: false, upgraded: String::new(), waiting: None, recorded: String::new(),
+            opener: None, info: native::Info::default(), assumed_https: false, upgraded: String::new(), waiting: None, turn: 0, recorded: String::new(),
             group: String::new(), seen: Instant::now(), asking: None, retry: None, suspended: false, capturing: false, #[cfg(not(windows))] login: None, rest: None, prior: vec![], later: vec![],
         }
     }
@@ -273,6 +275,7 @@ impl Win {
     pub fn unload(&mut self, id: u32) {
         let Some(t) = self.tab_mut(id) else { return };
         t.info = native::Info::default();
+        t.turn += 1;
         (t.loading, t.suspended, t.capturing, t.waiting, t.asking) = (false, false, false, None, None);
         if let Some(v) = t.web.take() {
             self.forget(&v);
@@ -689,6 +692,9 @@ impl Inti {
             self.save_session();
         }
         self.session.frozen = true;
+        // Unduhan privat tidak dicatat, jadi sisanya tidak akan ditemukan lagi saat Lavora dibuka nanti.
+        #[cfg(target_os = "macos")]
+        crate::downloads::sweep(&self.private_downloads);
     }
 
     /// Alamat dari aplikasi lain atau dari baris perintah.
@@ -770,6 +776,8 @@ impl Inti {
             }
             let url = w.tabs[i].url.clone();
             let rest = w.tabs[i].rest.take().and_then(|r| r.script());
+            #[cfg(feature = "uji")]
+            eprintln!("bangun tab {id}: {}", if rest.is_some() { "dengan keadaan lama" } else { "dari awal" });
             match web::site(&w.window, win, id, &url, w.secret, rest, spelling) {
                 Ok(v) => {
                     native::attach(&v, win, Some(id));
@@ -1038,6 +1046,7 @@ impl Inti {
         t.title.clear();
         t.icon = None;
         t.problem = None;
+        t.turn += 1;
         t.loading = true;
         t.assumed_https = assumed_https;
         t.waiting = Some((url.into(), 0));
@@ -1095,6 +1104,7 @@ impl Inti {
         let id = w.active;
         let Some(t) = w.tab_mut(id) else { return };
         let Some(v) = &t.web else { return };
+        t.turn += 1;
         if t.problem.take().is_some() {
             t.waiting = Some((t.url.clone(), 0));
             if let Ok(u) = t.url.parse() {
@@ -1123,6 +1133,7 @@ impl Inti {
                 && let Some(v) = &t.web
             {
                 t.problem = None;
+                t.turn += 1;
                 if if back { t.info.can_back } else { t.info.can_forward } {
                     native::go(v, back);
                 } else {
@@ -1202,6 +1213,7 @@ impl Inti {
         }
         let same_host = host_of(&t.url) == host_of(url) && t.icon.is_some();
         t.problem = None;
+        t.turn += 1;
         t.waiting = None;
         t.capturing = false;
         t.loading = true;
@@ -1233,6 +1245,7 @@ impl Inti {
         let win = self.home(win, id);
         if let Some(t) = self.tab_mut(win, id) {
             t.loading = true;
+            t.turn += 1;
         }
         self.push(win);
     }

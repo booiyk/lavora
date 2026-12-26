@@ -236,6 +236,8 @@ impl Inti {
         if !trail.forward.is_empty() {
             t.later = trail.forward;
         }
+        #[cfg(feature = "uji")]
+        eprintln!("tidur tab {id}: {rest:?}");
         t.rest = Some(rest);
         w.unload(id);
         self.push(win);

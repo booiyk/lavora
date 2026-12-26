@@ -1,6 +1,6 @@
 // Tab tidur, pemblokir, unduhan, kelompok tab, dan bilah yang diciutkan.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -9,6 +9,9 @@ import { site, sleep, until, use } from './bantu.mjs'
 const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
 let web
 let ads = 0
+// Isinya tidak berulang, supaya potongan yang salah tempat ketahuan.
+const LONG = Buffer.from(Uint32Array.from({ length: 1_000_000 }, (_, i) => i).buffer)
+const starts = []
 const framed = []
 before(async () => {
   web = await site({
@@ -26,6 +29,17 @@ before(async () => {
       i.src = 'http://iklan-uji.localhost:' + location.port + '/iklan-dalam.svg?' + Math.random()</script>`),
     '/iklan-dalam.svg': (_q, res) => { framed.push('gambar'); res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>') },
     '/iklan.html': (_q, res) => { framed.push('bingkai'); res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>iklan') },
+    '/berlanjut': (req, res) => {
+      const from = Number(/^bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0)
+      starts.push(from)
+      res.writeHead(from ? 206 : 200, {
+        'content-type': 'application/octet-stream', 'accept-ranges': 'bytes', etag: '"tetap"', 'last-modified': 'Mon, 06 Jan 2025 00:00:00 GMT',
+        'content-length': LONG.length - from, 'content-disposition': 'attachment; filename="lanjut.bin"', ...(from && { 'content-range': `bytes ${from}-${LONG.length - 1}/${LONG.length}` })
+      })
+      let at = from
+      const send = setInterval(() => { res.write(LONG.subarray(at, at += 100_000)); if (at >= LONG.length) { clearInterval(send); res.end() } }, 100)
+      res.on('close', () => clearInterval(send))
+    },
     '/lambat': (_q, res) => {
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 4_000_000, 'content-disposition': 'attachment; filename="besar.bin"' })
       let n = 0
@@ -57,7 +71,7 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       assert.ok(await l.shell('!!document.querySelector("[role=tab].tidur")'))
       await call(l, 'activate', (await named(l, 'Panjang')).id)
       await until('gulir kembali', async () => {
-        const at = await l.web('[scrollY, history.length, innerHeight, document.documentElement.scrollHeight, sessionStorage.kunci]')
+        const at = await l.web('[scrollY, history.length, innerHeight, typeof __lavora_rehat, performance.timeOrigin, sessionStorage.kunci]')
         assert.ok(Math.abs(at[0] - 1800) < 3, at.join())
         return true
       })
@@ -138,6 +152,27 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       assert.equal(readdirSync(folder).length, 1, 'sisa yang dibatalkan ikut dihapus: ' + inside())
       await l.command('unduhan')
       await until('selesai tercatat', () => l.page('unduhan', 'document.body.innerText.includes("Pindahkan")'))
+    }),
+
+    uji('unduhan dijeda lalu dilanjutkan', { cepat: 1 }, async (l) => {
+      const folder = join(l.home, 'Downloads')
+      const has = (what) => l.page('unduhan', what)
+      await l.go(web.url + '/')
+      await l.web(`location.href = '/berlanjut', 1`)
+      await l.command('unduhan')
+      await until('sepertiganya', () => has('Number(document.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")) > 20'))
+      if (process.platform === 'linux') return assert.ok(!(await has('!!document.querySelector("[aria-label=Jeda]")')), 'mesin web di Linux tidak punya jeda')
+      await has('document.querySelector("[aria-label=Jeda]").click()')
+      const at = await until('dijeda', () => has('!!document.querySelector("[aria-label=Lanjutkan]") && document.querySelector(".unduhan small").textContent'))
+      assert.match(at, /^Dijeda/)
+      await sleep(1500)
+      assert.equal(await has('document.querySelector(".unduhan small").textContent'), at, 'tidak bergerak selama dijeda')
+      assert.ok(!existsSync(join(folder, 'lanjut.bin')), 'yang belum lengkap tidak memakai nama aslinya')
+      await has('document.querySelector("[aria-label=Lanjutkan]").click()')
+      await until('selesai tercatat', () => has('document.body.innerText.includes("Pindahkan")'), 25_000)
+      assert.deepEqual(readdirSync(folder), ['lanjut.bin'])
+      assert.ok(readFileSync(join(folder, 'lanjut.bin')).equals(LONG), 'isinya utuh')
+      assert.ok(starts.length === 2 && starts[1] > 0, 'hanya sisanya yang diminta: ' + starts)
     }),
 
     uji('kelompok tab: menurut situs, dilipat, dan bertahan', saved({ memory: 'mati', startup: 'restore' }), async (l) => {

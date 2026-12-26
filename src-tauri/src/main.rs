@@ -111,6 +111,8 @@ fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&dir)?;
     profil::open(&dir);
     let db = db::Db::open(&dir.join("lavora.db"))?;
+    #[cfg(target_os = "macos")]
+    downloads::sweep(&db.downloads()?);
     db.fail_interrupted()?;
     let settings = settings::Store::open(dir.join("pengaturan.json"));
     let session = session::Session::open(dir.join("sesi.json"));

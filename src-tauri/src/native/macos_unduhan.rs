@@ -3,6 +3,7 @@
 //! Unduhan lanjutan tidak lagi membawa alamat asalnya, sedangkan delegasi Wry menganggap alamat itu selalu ada dan akan
 //! menghentikan aplikasi. Karena itu unduhan lanjutan memakai delegasi milik Lavora sendiri.
 use super::{Progress, Steer};
+use crate::downloads::partial;
 use crate::inti::post;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
@@ -34,6 +35,8 @@ struct Fetch {
     total: i64,
 }
 
+type Finished = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload);
+type Failed = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload, &NSError, Option<&NSData>);
 type Decide = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload, &NSURLResponse, &NSString, &DynBlock<dyn Fn(*mut NSURL)>);
 
 thread_local! {
@@ -56,7 +59,7 @@ define_class!(
         #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
         unsafe fn decide(&self, d: &WKDownload, _r: &NSURLResponse, _name: &NSString, done: &DynBlock<dyn Fn(*mut NSURL)>) {
             // Tujuannya sudah ada di data lanjutan; bila tetap ditanya, jawabannya sama.
-            let path = with(d, |f| f.path.to_string_lossy().into_owned());
+            let path = with(d, |f| partial(&f.path).to_string_lossy().into_owned());
             let url = path.map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p)));
             done.call((url.map_or(std::ptr::null_mut(), Retained::autorelease_ptr),));
         }
@@ -98,9 +101,25 @@ fn forget(path: &Path) {
 }
 
 fn ended(d: &WKDownload, success: bool) {
-    let Some((secret, url, path)) = with(d, |f| (f.secret, f.url.clone(), f.path.clone())) else { return };
-    forget(&path);
-    post(move |l| l.download_finished(secret, &url, Some(path), success));
+    let Some((secret, url, path, going)) = with(d, |f| (f.secret, f.url.clone(), f.path.clone(), matches!(f.run, Run::Going))) else { return };
+    // Jeda adalah pembatalan di mata WebKit; unduhannya sendiri belum berakhir.
+    if !going {
+        return;
+    }
+    ALL.with_borrow_mut(|all| all.retain(|x| !std::ptr::eq(&*x.d, d)));
+    // Kosong berarti gagal sebelum tujuannya dipilih, jadi belum pernah tercatat.
+    if !path.as_os_str().is_empty() {
+        post(move |l| l.download_finished(secret, &url, Some(path), success));
+    }
+}
+
+// Pengganti kabar milik Wry, yang hanya menyebut alamat: dua unduhan dari alamat yang sama akan tertukar.
+unsafe extern "C-unwind" fn finished(_this: &AnyObject, _sel: Sel, d: &WKDownload) {
+    ended(d, true);
+}
+
+unsafe extern "C-unwind" fn failed(_this: &AnyObject, _sel: Sel, d: &WKDownload, _e: &NSError, _data: Option<&NSData>) {
+    ended(d, false);
 }
 
 /// Dipanggil dari delegasi navigasi; lihat macos_dialog.rs.
@@ -115,6 +134,9 @@ pub fn download_started(d: Retained<WKDownload>) {
             let s = sel!(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:);
             let old = objc2::ffi::class_replaceMethod(class, s, std::mem::transmute::<Decide, Imp>(decide), c"v@:@@@@?".as_ptr());
             DECIDE.set(old.map(|i| std::mem::transmute::<Imp, Decide>(i)));
+            objc2::ffi::class_replaceMethod(class, sel!(downloadDidFinish:), std::mem::transmute::<Finished, Imp>(finished), c"v@:@".as_ptr());
+            let s = sel!(download:didFailWithError:resumeData:);
+            objc2::ffi::class_replaceMethod(class, s, std::mem::transmute::<Failed, Imp>(failed), c"v@:@@@".as_ptr());
         }
     }
     ALL.with_borrow_mut(|all| {
@@ -167,12 +189,19 @@ pub fn steer(_url: &str, path: &str, how: Steer) -> bool {
         Steer::Cancel => {
             let Some((d, paused)) = at(path, |f| (f.d.clone(), !matches!(f.run, Run::Going))) else { return false };
             forget(Path::new(path));
+            // WebKit meninggalkan berkas yang belum lengkap.
+            let (left, path) = (partial(Path::new(path)), path.to_string());
             if paused {
-                // Unduhannya sendiri sudah berhenti; yang tersisa hanya berkas yang belum lengkap.
-                let _ = std::fs::remove_file(path);
+                let _ = std::fs::remove_file(left);
             } else {
-                // SAFETY: dipanggil di utas utama.
-                unsafe { d.cancel(None) };
+                let done = RcBlock::new(move |_: *mut NSData| {
+                    // Nama yang sama bisa sudah dipakai unduhan berikutnya.
+                    if at(&path, |_| ()).is_none() {
+                        let _ = std::fs::remove_file(&left);
+                    }
+                });
+                // SAFETY: dipanggil di utas utama; WebKit menyalin bloknya.
+                unsafe { d.cancel(Some(&done)) };
             }
             true
         }

@@ -284,9 +284,17 @@ pub fn process_ended(v: &Webview) {
 
 /// Cari tahu mengapa sebuah alamat tidak terbuka, supaya pesannya bisa ditindaklanjuti.
 pub fn diagnose(win: u32, tab: u32, url: String) {
-    tauri::async_runtime::spawn(async move {
-        let (cause, detail) = cause(&url).await;
-        post(move |l| l.failed(win, tab, "load", cause, detail, url));
+    post(move |l| {
+        let Some(turn) = l.tab_mut(win, tab).map(|t| t.turn) else { return };
+        tauri::async_runtime::spawn(async move {
+            let (cause, detail) = cause(&url).await;
+            post(move |l| {
+                // Pemeriksaannya bisa makan beberapa detik, dan sementara itu tabnya mungkin sudah menuju alamat lain.
+                if l.tab_mut(win, tab).is_some_and(|t| t.turn == turn) {
+                    l.failed(win, tab, "load", cause, detail, url);
+                }
+            });
+        });
     });
 }
 

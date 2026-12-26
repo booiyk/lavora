@@ -43,6 +43,41 @@ pub fn unique(dir: &Path, name: &str, taken: impl Fn(&Path) -> bool) -> PathBuf 
     (0..).map(|n| dir.join(if n == 0 { clean.to_string() } else { format!("{stem} ({n}){ext}") })).find(|p| !taken(p)).expect("selalu ada nama yang bebas")
 }
 
+/// Tempat berkas selama belum lengkap. WebKit di Mac langsung menulis ke tujuannya, sehingga berkas yang terputus
+/// tampak seperti berkas jadi. Mesin web di Windows dan Linux sudah membedakan namanya sendiri.
+#[cfg(target_os = "macos")]
+pub fn partial(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".unduhan");
+    name.into()
+}
+
+/// Berkas yang lengkap mendapat namanya, dan yang tidak lengkap dibuang.
+#[cfg(target_os = "macos")]
+fn settle(d: &mut Download, success: bool) -> bool {
+    let (path, from) = (PathBuf::from(&d.path), partial(Path::new(&d.path)));
+    if !success {
+        let _ = std::fs::remove_file(from);
+        return false;
+    }
+    // Nama itu bisa saja terpakai selama unduhannya berjalan.
+    let to = unique(path.parent().unwrap_or(Path::new("")), &d.name, Path::exists);
+    let moved = std::fs::rename(from, &to).is_ok();
+    if moved {
+        d.name = to.file_name().unwrap_or_default().to_string_lossy().into();
+        d.path = to.to_string_lossy().into();
+    }
+    moved
+}
+
+/// Unduhan yang terputus karena Lavora ditutup tidak bisa dilanjutkan, jadi sisanya juga tidak berguna.
+#[cfg(target_os = "macos")]
+pub fn sweep(all: &[Download]) {
+    for d in all.iter().filter(|d| d.state == "progress") {
+        let _ = std::fs::remove_file(partial(Path::new(&d.path)));
+    }
+}
+
 /// Dipanggil mesin web, bukan antarmuka. `label` berbentuk `web-<jendela>-<tab>-<nomor>`.
 pub fn event(label: &str, secret: bool, e: DownloadEvent) -> bool {
     match e {
@@ -56,6 +91,12 @@ pub fn event(label: &str, secret: bool, e: DownloadEvent) -> bool {
             let path = unique(&dir, &name, |p| p.exists() || busy.contains(p));
             busy.insert(path.clone());
             destination.clone_from(&path);
+            #[cfg(target_os = "macos")]
+            {
+                destination.clone_from(&partial(&path));
+                // Sisa dari Lavora yang berhenti mendadak; WebKit tidak mau menimpa berkas yang sudah ada.
+                let _ = std::fs::remove_file(&destination);
+            }
             let tab: Vec<u32> = label.split('-').filter_map(|p| p.parse().ok()).collect();
             let shell = label.starts_with("sisi-");
             let is_tab = shell || label.starts_with("web-");
@@ -139,7 +180,7 @@ impl Inti {
     }
 
     pub fn download_finished(&mut self, secret: bool, url: &str, path: Option<PathBuf>, success: bool) {
-        // Mac tidak menyebut berkasnya, jadi yang paling lama berjalan dari alamat itu dianggap selesai dulu.
+        // Bila berkasnya tidak disebut, yang paling lama berjalan dari alamat itu dianggap selesai dulu.
         let path = path.map(|p| p.to_string_lossy().into_owned());
         let all = self.downloads(secret);
         let mut waiting = all.iter().rev().filter(|d| d.state == "progress" && d.url == url && (d.id < 0) == secret);
@@ -153,6 +194,8 @@ impl Inti {
             d.name = Path::new(&p).file_name().unwrap_or_default().to_string_lossy().into();
             d.path = p;
         }
+        #[cfg(target_os = "macos")]
+        let success = settle(&mut d, success);
         d.received = std::fs::metadata(&d.path).map_or(d.received, |m| m.len() as i64);
         d.state = if success { "done" } else { "failed" }.into();
         self.save(&d);

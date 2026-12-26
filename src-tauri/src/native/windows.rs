@@ -4,7 +4,9 @@ use crate::commands;
 use crate::inti::post;
 use crate::keys::{self, Mods};
 use crate::urls::{host_of, is_web};
-use std::cell::RefCell;
+use crate::web;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use tauri::webview::PlatformWebview;
 use tauri::{AppHandle, Webview, Window};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -131,11 +133,17 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
                 })),
                 &mut token,
             )?;
+            // Navigasi yang berakhir di halaman galat milik WebView2.
+            let error_page = Rc::new(Cell::new(None));
+            let seen = error_page.clone();
             core.add_ContentLoading(
                 &ContentLoadingEventHandler::create(Box::new(move |core, args| {
-                    if let (Some(core), Some(args)) = (core, args)
-                        && !flag(|b| args.IsErrorPage(b))
-                    {
+                    let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
+                    if flag(|b| args.IsErrorPage(b)) {
+                        let mut id = 0;
+                        args.NavigationId(&mut id)?;
+                        seen.set(Some(id));
+                    } else {
                         let url = source(&core);
                         post(move |l| l.page_started(win, tab, &url));
                     }
@@ -148,9 +156,10 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
                     if let (Some(core), Some(args)) = (core, args)
                         && !flag(|b| args.IsSuccess(b))
                     {
-                        let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                        let (mut status, mut id) = (COREWEBVIEW2_WEB_ERROR_STATUS::default(), 0);
                         args.WebErrorStatus(&mut status)?;
-                        failed(win, tab, status, source(&core));
+                        args.NavigationId(&mut id)?;
+                        failed(win, tab, status, source(&core), error_page.get() == Some(id));
                     }
                     Ok(())
                 })),
@@ -194,7 +203,7 @@ fn source(core: &ICoreWebView2) -> String {
     unsafe { if core.Source(&mut p).is_ok() { take_pwstr(p) } else { String::new() } }
 }
 
-fn failed(win: u32, tab: u32, status: COREWEBVIEW2_WEB_ERROR_STATUS, url: String) {
+fn failed(win: u32, tab: u32, status: COREWEBVIEW2_WEB_ERROR_STATUS, url: String, error_page: bool) {
     let cause = match status {
         COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED | COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => return,
         COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "nama",
@@ -205,10 +214,17 @@ fn failed(win: u32, tab: u32, status: COREWEBVIEW2_WEB_ERROR_STATUS, url: String
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID
         | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => "sertifikat",
+        // Navigasi yang menjadi unduhan, yang dihentikan, dan halaman 404 milik situs juga tercatat gagal,
+        // padahal halamannya tetap tampil.
+        _ if !error_page => return,
         _ => "lain",
     };
     if is_web(&url) {
-        post(move |l| l.failed(win, tab, "load", cause, format!("WEBVIEW2_{}", status.0), url));
+        let at = url.clone();
+        post(move |l| l.failed(win, tab, "load", cause, format!("WEBVIEW2_{}", status.0), at));
+        if cause == "lain" {
+            web::diagnose(win, tab, url);
+        }
     }
 }
 
@@ -322,6 +338,9 @@ unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
     let mut token = 0;
     // Cara lama hanya mengabarkan halaman utama, padahal kebanyakan iklan dimuat di bingkai milik situs lain.
     let every_frame = core.cast::<ICoreWebView2_22>();
+    // Membatalkan bingkainya saja tidak cukup: WebView2 boleh mengirim permintaannya sambil menunggu jawaban.
+    let frames = Rc::new(RefCell::new(Vec::<String>::new()));
+    let cancelled = frames.clone();
     // SAFETY: panggilan COM pada objek hidup, di utas yang memilikinya.
     unsafe {
         for d in blokir::domains() {
@@ -334,19 +353,23 @@ unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
         }
         // Bingkai yang isinya sendiri milik jaringan iklan.
         core.add_FrameNavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(|core, args| {
+            &NavigationStartingEventHandler::create(Box::new(move |core, args| {
                 let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
                 let mut uri = PWSTR::null();
                 args.Uri(&mut uri)?;
-                if unwanted(&core, &take_pwstr(uri)) {
+                let uri = take_pwstr(uri);
+                if unwanted(&core, &uri) {
                     args.SetCancel(true)?;
+                    let mut all = cancelled.borrow_mut();
+                    all.truncate(30);
+                    all.insert(0, uri);
                 }
                 Ok(())
             })),
             &mut token,
         )?;
         core.add_WebResourceRequested(
-            &WebResourceRequestedEventHandler::create(Box::new(|core, args| {
+            &WebResourceRequestedEventHandler::create(Box::new(move |core, args| {
                 let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
                 let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
                 args.ResourceContext(&mut context)?;
@@ -354,7 +377,15 @@ unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
                 args.Request()?.Uri(&mut uri)?;
                 let uri = take_pwstr(uri);
                 // Halaman utama boleh dibuka, misalnya saat iklannya sendiri diklik.
-                if context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && unwanted(&core, &uri) {
+                let frame = || {
+                    let mut all = frames.borrow_mut();
+                    all.iter().position(|f| *f == uri).map(|i| all.remove(i)).is_some()
+                };
+                #[cfg(feature = "uji")]
+                if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                    eprintln!("dokumen diminta: {uri}, bingkai yang dibatalkan: {}", frames.borrow().join(" "));
+                }
+                if (context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT || frame()) && unwanted(&core, &uri) {
                     let environment = core.cast::<ICoreWebView2_2>()?.Environment()?;
                     args.SetResponse(&environment.CreateWebResourceResponse(None, 403, w!("Diblokir"), w!(""))?)?;
                 }

@@ -26,6 +26,10 @@ before(async () => {
       for (let i = 0; i < 5; i++) window.open('/dua')
       location.href = 'lavora-latar:' + encodeURIComponent(location.origin + '/dua')
     </script>`),
+    '/hilang': (_q, res) => { res.writeHead(404, { 'content-type': 'text/html' }); res.end(page('Tidak ada di sini')) },
+    '/diam': (_q, res) => { res.writeHead(204); res.end() },
+    // Sambungannya diputus, dan pemeriksaan sebabnya (HEAD) dibiarkan menunggu.
+    '/putus': (req) => { if (req.method === 'GET') req.socket.destroy() },
     '/kue': (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'nama=lavora; Max-Age=3600' })
       res.end(page('Kue', `<p id=kue>${req.headers.cookie ?? 'kosong'}</p>`))
@@ -44,6 +48,7 @@ after(() => web.close())
 
 const rows = (l) => l.shell('[...document.querySelectorAll("#hasil .saran-judul")].map(e => e.textContent)')
 const tabs = async (l) => (await l.state()).tabs.map((t) => t.title)
+const call = (l, name, arg) => l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: ${JSON.stringify(name)}, arg: ${JSON.stringify(arg)} }) && 1`)
 const broken = (l, cause) => until(`gagal karena ${cause}`, async () => {
   const p = (await l.tab()).problem
   assert.match(p?.cause ?? '', cause, JSON.stringify(p))
@@ -233,6 +238,31 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
       await broken(l, /tolak/)
       await l.go(web.url + '/kopi')
       await l.go(web.url + '/berkas').catch(() => {})
+    }),
+
+    uji('halaman milik situs tidak ditutupi pesan galat', {}, async (l) => {
+      const still = async (what) => {
+        await sleep(1200)
+        const t = await l.tab()
+        assert.equal(t.problem, null, what)
+        assert.equal(t.url, web.url + '/hilang', what)
+        assert.equal(t.loading, false, what)
+      }
+      assert.equal((await l.go(web.url + '/hilang')).title, 'Tidak ada di sini')
+      await still('halaman 404 yang punya isi')
+      await l.web(`location.href = '/diam', 1`)
+      await still('jawaban kosong 204')
+    }),
+
+    uji('sebab kegagalan yang terlambat tidak menimpa alamat baru', {}, async (l) => {
+      await l.go(web.url + '/')
+      await call(l, 'navigate', web.url + '/putus')
+      await sleep(3000)
+      await l.go(web.url + '/kopi')
+      await sleep(8000)
+      const t = await l.tab()
+      assert.equal(t.problem, null)
+      assert.equal(t.url, web.url + '/kopi')
     }),
 
     uji('unduhan', {}, async (l) => {
