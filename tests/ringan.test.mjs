@@ -185,7 +185,7 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       await until('bersih', () => !readdirSync(folder).length, 5000).catch((e) => { e.message += ' ' + readdirSync(folder); throw e })
       await l.launch()
       await l.command('unduhan')
-      assert.match(await l.page('unduhan', 'document.body.innerText'), /besar\.bin[\s\S]*Unduh lagi[\s\S]*Unduhan terputus/)
+      await until('tercatat terputus', async () => { assert.match(await l.page('unduhan', 'document.body.innerText'), /besar\.bin[\s\S]*Unduh lagi[\s\S]*Unduhan terputus/); return true })
     }),
 
     uji('kelompok tab: menurut situs, dilipat, dan bertahan', saved({ memory: 'mati', startup: 'restore' }), async (l) => {
