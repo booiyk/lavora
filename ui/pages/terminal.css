@@ -26,8 +26,8 @@ h1 { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 650; overfl
 #cari .ikon:hover { background: var(--sorot); color: var(--basal); }
 #layar { min-height: 0; overflow: hidden; }
 #layar .xterm { height: 100%; padding: 2px 4px 8px 18px; }
-/* Latar bawaan xterm hitam dan terlihat di sela tepinya. */
-#layar .xterm-viewport { background: none; }
+/* Kotak sisa xterm: latarnya hitam di sela tepi, dan bilah gulirnya tampak di Windows padahal xterm menggambar sendiri. */
+#layar .xterm-viewport { background: none; overflow: hidden; }
 /* Layar lain yang menentukan ukuran: isinya tidak ditarik memenuhi halaman. */
 .luar #layar { overflow: auto; }
 .luar #layar .xterm { height: auto; width: max-content; }

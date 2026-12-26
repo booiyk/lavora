@@ -30,6 +30,11 @@ pub fn user_agent() -> Option<String> {
     None
 }
 
+/// Nama peramban yang dikirim halaman. Tidak ditanyakan ke halamannya, yang bisa mengarang isinya.
+pub fn identity(view: &Webview) -> Option<String> {
+    ask(view, |v| WebViewExt::settings(&v.inner())?.user_agent().map(String::from))?
+}
+
 /// Mac tidak mengabarkan kegagalan. Uji bisa meniru keadaan itu di Linux.
 pub fn watchdog() -> bool {
     cfg!(feature = "uji") && std::env::var_os("LAVORA_PENJAGA").is_some()

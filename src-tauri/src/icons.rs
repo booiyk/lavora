@@ -4,6 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::Webview;
+use tauri::http::header::USER_AGENT;
 
 const MAX: usize = 150_000;
 
@@ -35,13 +36,14 @@ pub fn find(view: &Webview, win: u32, tab: u32, host: String) {
         .map((l) => [l.type.includes('svg') ? 64 : parseInt(l.sizes?.[0]) || 16, l.href])
         .sort((a, b) => Math.abs(a[0] - 40) - Math.abs(b[0] - 40)).map((x) => x[1])
         .concat(/^https?:$/.test(location.protocol) ? new URL('/favicon.ico', location.href).href : []).slice(0, 4))";
+    let agent = crate::native::identity(view);
     let _ = view.eval_with_callback(ASK, move |reply| {
         let Ok(text) = serde_json::from_str::<String>(&reply) else { return };
         let urls: Vec<String> = serde_json::from_str(&text).unwrap_or_default();
-        let host = host.clone();
+        let (host, agent) = (host.clone(), agent.clone());
         tauri::async_runtime::spawn(async move {
             for url in urls {
-                if let Some(found) = fetch(&url).await {
+                if let Some(found) = fetch(&url, agent.as_deref()).await {
                     return post(move |l| save(l, win, tab, &host, found));
                 }
             }
@@ -49,13 +51,16 @@ pub fn find(view: &Webview, win: u32, tab: u32, host: String) {
     });
 }
 
-async fn fetch(url: &str) -> Option<(String, Vec<u8>)> {
+/// Sebagian situs, misalnya Wikipedia, menolak permintaan yang tidak menyebut perambannya.
+async fn fetch(url: &str, agent: Option<&str>) -> Option<(String, Vec<u8>)> {
     if let Some(rest) = url.strip_prefix("data:image/") {
         let (kind, body) = rest.split_once(',')?;
         let data = if kind.ends_with(";base64") { STANDARD.decode(body).ok()? } else { percent_encoding::percent_decode_str(body).collect() };
         return (data.len() < MAX).then(|| (format!("image/{}", kind.split(';').next().unwrap_or_default()), data));
     }
-    let mut res = client().get(url).send().await.ok()?.error_for_status().ok()?;
+    let ask = client().get(url);
+    let ask = if let Some(a) = agent { ask.header(USER_AGENT, a) } else { ask };
+    let mut res = ask.send().await.ok()?.error_for_status().ok()?;
     let kind = res.headers().get("content-type")?.to_str().ok()?.split(';').next()?.trim().to_ascii_lowercase();
     if !kind.starts_with("image/") || !kind.chars().all(|c| c.is_ascii_alphanumeric() || "/.+-".contains(c)) {
         return None;

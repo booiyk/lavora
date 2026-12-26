@@ -30,6 +30,18 @@ pub fn user_agent() -> Option<String> {
     None
 }
 
+/// Nama peramban yang dikirim halaman. Tidak ditanyakan ke halamannya, yang bisa mengarang isinya.
+pub fn identity(view: &Webview) -> Option<String> {
+    ask(view, |v| {
+        let mut text = PWSTR::null();
+        // SAFETY: panggilan COM pada objek hidup; `take_pwstr` membebaskan teks yang dialokasikan WebView2.
+        unsafe {
+            core(&v).ok()?.Settings().ok()?.cast::<ICoreWebView2Settings2>().ok()?.UserAgent(&mut text).ok()?;
+            Some(take_pwstr(text))
+        }
+    })?
+}
+
 pub fn watchdog() -> bool {
     false
 }

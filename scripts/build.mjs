@@ -1,7 +1,8 @@
 // Merakit antarmuka ke dist/ui. Tauri menanamkan isinya ke dalam aplikasi.
 import * as esbuild from 'esbuild'
 import { bundle } from 'lightningcss'
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { SCENES } from '../ui/shared/scenes.ts'
 
 const dev = process.argv.includes('--dev')
 const out = 'dist/ui'
@@ -20,4 +21,7 @@ for (const file of ['ui/sisi/sisi.css', 'ui/pages/tab-baru.css', 'ui/pages/selam
 }
 cpSync('ui/sisi/sisi.html', out + '/sisi.html')
 for (const p of pages) cpSync(`ui/pages/${p}.html`, `${out}/${p}.html`)
+// Tanpa salah satunya, bilah sisi atau pilihan latar tampil polos tanpa galat apa pun.
+const missing = SCENES.flatMap(({ id }) => ['', '-kecil', '-kabut', '-bilah'].map((k) => `ui/assets/scenes/${id}${k}.webp`)).filter((f) => !existsSync(f))
+if (missing.length) throw new Error(`Foto latar kurang: ${missing.join(', ')}. Jalankan node scripts/foto.mjs.`)
 cpSync('ui/assets', out + '/assets', { recursive: true })

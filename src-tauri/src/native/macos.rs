@@ -39,6 +39,10 @@ pub fn user_agent() -> Option<String> {
     Some(UA.clone())
 }
 
+pub fn identity(_view: &Webview) -> Option<String> {
+    user_agent()
+}
+
 pub fn web(v: &tauri::webview::PlatformWebview) -> &WKWebView {
     // SAFETY: Tauri menyerahkan penunjuk WKWebView yang hidup selama closure ini berjalan di utas utama.
     unsafe { &*v.inner().cast::<WKWebView>() }

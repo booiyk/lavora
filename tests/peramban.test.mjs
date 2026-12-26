@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Lavora, site, sleep, until } from './bantu.mjs'
+import { site, sleep, until, use } from './bantu.mjs'
 
 const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
-let web
+let web, visitor
 before(async () => {
   web = await site({
     '/': page('Beranda', '<a id=dua href="/dua">ke dua</a><br><a id=baru target=_blank href="/dua">tab baru</a><br><a id=surat href="mailto:halo@contoh.id">surat</a>'),
@@ -31,8 +31,13 @@ before(async () => {
       res.end(page('Kue', `<p id=kue>${req.headers.cookie ?? 'kosong'}</p>`))
     },
     '/berkas': (_q, res) => { res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="laporan.bin"' }); res.end(Buffer.alloc(50_000, 7)) },
-    '/ikon.png': (_q, res) => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(readFileSync(new URL('../src-tauri/icons/32x32.png', import.meta.url))) },
-    '/berikon': page('Berikon', '<link rel=icon href="/ikon.png">')
+    // Seperti Wikipedia: yang tidak menyebut perambannya ditolak.
+    '/ikon.png': (req, res) => {
+      const known = req.headers['user-agent'] === visitor
+      res.writeHead(known ? 200 : 403, { 'content-type': 'image/png' })
+      res.end(known ? readFileSync(new URL('../src-tauri/icons/32x32.png', import.meta.url)) : '')
+    },
+    '/berikon': (req, res) => { visitor = req.headers['user-agent']; res.writeHead(200, { 'content-type': 'text/html' }); res.end(page('Berikon', '<link rel=icon href="/ikon.png">')) }
   })
 })
 after(() => web.close())
@@ -41,10 +46,7 @@ const rows = (l) => l.shell('[...document.querySelectorAll("#hasil .saran-judul"
 const tabs = async (l) => (await l.state()).tabs.map((t) => t.title)
 
 test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) => {
-  const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, async () => {
-    const l = await Lavora.start(options)
-    try { await run(l) } catch (e) { e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n'); throw e } finally { await l.stop() }
-  })
+  const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, (t) => use(t, options, run))
   await Promise.all([
     uji('menjelajah, kembali, maju, dan aplikasi satu halaman', {}, async (l) => {
       assert.equal((await l.go(web.url + '/')).title, 'Beranda')
