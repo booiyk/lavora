@@ -28,5 +28,7 @@ jobs:
       - run: npm run build
       - run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
       - run: node tests/potret.mjs potret
+      # Supaya gambarnya juga bisa dilihat dari log, tanpa mengunduh berkasnya.
+      - run: node -e "const fs=require('fs');for(const f of fs.readdirSync('potret').filter(f=>f.endsWith('.jpg')))fs.readFileSync('potret/'+f).toString('base64').match(/.{1,6000}/g).forEach(b=>console.log('GAMBAR '+f+' '+b))"
       - uses: actions/upload-artifact@v7
         with: { name: 'potret-${{ runner.os }}', path: potret, if-no-files-found: error }

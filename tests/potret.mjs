@@ -2,7 +2,7 @@
 // Bukan uji lulus atau gagal, melainkan bahan untuk dilihat orang sebelum merilis.
 //   node tests/potret.mjs [folder hasil]
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Lavora, site, sleep, until } from './bantu.mjs'
 
@@ -27,21 +27,23 @@ const shot = (l, name) => attempt('potret ' + name, () => {
   } else execFileSync('import', ['-window', 'root', '-quality', '70', file], { env: l.env })
 })
 
+/** Rinciannya ikut dicatat: angka 0 berarti prosesnya tidak terbaca, jadi jumlahnya kurang. */
+const total = (mb) => ({ MB: Math.round(mb.reduce((a, b) => a + b, 0)), proses: mb.map((n) => Math.round(n)).sort((a, b) => b - a).join(' ') })
+
 /** Memori Lavora beserta semua proses pembantunya, dalam MB, dengan ukuran yang ditampilkan pengelola tugas tiap sistem. */
 const memory = () => {
   if (system === 'win32') {
     const rows = JSON.parse(powershell(`@(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -match '^(lavora|msedgewebview2)' } | Select-Object Name, WorkingSetPrivate) | ConvertTo-Json -Compress`) || '[]')
     const all = [rows].flat()
-    return { proses: all.length, MB: Math.round(all.reduce((n, r) => n + Number(r.WorkingSetPrivate), 0) / 1048576) }
+    return total(all.map((r) => Number(r.WorkingSetPrivate) / 1048576))
   }
   const pids = execFileSync('ps', ['-axo', 'pid=,command=']).toString().split('\n').filter((r) => /target\/debug\/lavora$|WebKit(Web|Network|GPU)Process|com\.apple\.WebKit/.test(r) && !/dbus-run/.test(r)).map((r) => r.trim().split(' ')[0])
   if (system === 'linux') {
-    const kb = pids.map((p) => { try { return Number(/^Pss: +(\d+)/m.exec(execFileSync('cat', [`/proc/${p}/smaps_rollup`]).toString())[1]) } catch { return 0 } })
-    return { proses: pids.length, MB: Math.round(kb.reduce((a, b) => a + b, 0) / 1024) }
+    return total(pids.map((p) => { try { return Number(/^Pss: +(\d+)/m.exec(readFileSync(`/proc/${p}/smaps_rollup`, 'utf8'))[1]) / 1024 } catch { return 0 } }))
   }
   const unit = { KB: 1 / 1024, MB: 1, GB: 1024 }
   const mb = pids.map((p) => { try { const m = /Footprint: ([\d.]+) (KB|MB|GB)/.exec(execFileSync('sudo', ['-n', 'footprint', p], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()); return Number(m[1]) * unit[m[2]] } catch { return 0 } })
-  return { proses: pids.length, MB: Math.round(mb.reduce((a, b) => a + b, 0)) }
+  return total(mb)
 }
 
 const ABILITIES = `(async () => {
