@@ -37,5 +37,8 @@ test('nyala: bilah kiri, menjelajah, tab, penanda, dan halaman gagal', { timeout
 
     await l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'navigate', arg: 'http://127.0.0.1:${gone}/' }) && 1`)
     await until('pesan gagal', async () => (await l.tab()).problem, 30_000)
+
+    await l.quit()
+    assert.equal(l.p.exitCode, 0, 'keluar tanpa kerusakan')
   } catch (e) { e.message += '\n' + l.log; throw e } finally { await l.stop(); web.close() }
 })

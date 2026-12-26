@@ -174,7 +174,7 @@ export class Lavora {
 
   async quit() {
     if (this.p.exitCode === null) await this.menu('keluar').catch(() => {})
-    await Promise.race([this.exited, sleep(5000)])
+    await Promise.race([this.exited, sleep(5000, null, { ref: false })])
     // Proses pembantu WebKit bisa hidup sebentar lebih lama daripada Lavora.
     this.#kill()
   }
