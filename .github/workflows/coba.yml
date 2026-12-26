@@ -7,6 +7,7 @@ on:
       berkas: { type: string, default: tests/alat.test.mjs, required: true }
       nama: { type: string, description: Pola nama uji; kosong berarti semua }
       ulang: { type: number, default: 1, description: Berapa kali dijalankan }
+      tambalan: { type: string, description: 'Perubahan yang dicoba tanpa mendorongnya: git diff, lalu gzip, lalu base64' }
 permissions:
   contents: read
 jobs:
@@ -19,6 +20,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - if: inputs.tambalan != ''
+        shell: bash
+        env: { TAMBALAN: '${{ inputs.tambalan }}' }
+        run: printf %s "$TAMBALAN" | base64 -d | gunzip | git apply && git status --short
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: rustup toolchain install stable --profile minimal && rustup default stable
