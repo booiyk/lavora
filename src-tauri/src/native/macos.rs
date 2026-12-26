@@ -51,6 +51,9 @@ pub fn web(v: &tauri::webview::PlatformWebview) -> &WKWebView {
 pub fn attach(view: &Webview, _win: u32, tab: Option<u32>) {
     if let Some(tab) = tab {
         ask(view, move |v| {
+            // Bawaan Mac membiarkan situs membuka jendela tanpa ketukan pengguna, tidak seperti WebKit di Linux.
+            // SAFETY: dipanggil di utas utama.
+            unsafe { web(&v).configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
             super::macos_dialog::install(web(&v), tab);
             super::macos_sandi::install_passwords(web(&v), tab);
         });

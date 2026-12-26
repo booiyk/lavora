@@ -117,7 +117,7 @@ fn background_click(token: &str) -> String {
     )
 }
 
-/// WebView2 meneruskan pop-up tanpa ketukan pengguna; WebKit sudah menolaknya sendiri.
+/// WebView2 meneruskan pop-up tanpa ketukan pengguna; WebKit menolaknya sendiri, di Mac setelah diminta oleh `native::attach`.
 #[cfg(windows)]
 const POPUP_GUARD: &str = "(() => { const open = window.open; window.open = function () { return navigator.userActivation.isActive ? open.apply(this, arguments) : null } })()";
 

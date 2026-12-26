@@ -1,6 +1,6 @@
 // Tab tidur, pemblokir, unduhan, kelompok tab, dan bilah yang diciutkan.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -9,6 +9,7 @@ import { site, sleep, until, use } from './bantu.mjs'
 const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
 let web
 let ads = 0
+const framed = []
 before(async () => {
   web = await site({
     '/': page('Beranda'),
@@ -18,6 +19,13 @@ before(async () => {
     '/beriklan': page('Beriklan', `<script>const i = new Image(); i.onload = () => { document.title = 'Iklan tampil' }; i.onerror = () => { document.title = 'Iklan diblokir' }
       i.src = 'http://iklan-uji.localhost:' + location.port + '/iklan.svg?' + Math.random()</script>`),
     '/iklan.svg': (_q, res) => { ads++; res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>') },
+    // Iklan biasanya dimuat di dalam bingkai situs lain, dan sering bingkainya sendiri milik jaringan iklan.
+    '/berbingkai': page('Berbingkai', `<script>onmessage = (e) => { window.isi = e.data }
+      for (const a of ['localhost:' + location.port + '/dalam', 'iklan-uji.localhost:' + location.port + '/iklan.html']) document.write('<iframe src="http://' + a + '"></iframe>')</script>`),
+    '/dalam': page('Dalam', `<script>const i = new Image(); i.onload = () => parent.postMessage('tampil', '*'); i.onerror = () => parent.postMessage('diblokir', '*')
+      i.src = 'http://iklan-uji.localhost:' + location.port + '/iklan-dalam.svg?' + Math.random()</script>`),
+    '/iklan-dalam.svg': (_q, res) => { framed.push('gambar'); res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>') },
+    '/iklan.html': (_q, res) => { framed.push('bingkai'); res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>iklan') },
     '/lambat': (_q, res) => {
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 4_000_000, 'content-disposition': 'attachment; filename="besar.bin"' })
       let n = 0
@@ -48,7 +56,11 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       assert.equal(await live(l), 1, 'webview-nya benar-benar ditutup')
       assert.ok(await l.shell('!!document.querySelector("[role=tab].tidur")'))
       await call(l, 'activate', (await named(l, 'Panjang')).id)
-      await until('gulir kembali', async () => Math.abs(await l.web('scrollY') - 1800) < 3)
+      await until('gulir kembali', async () => {
+        const at = await l.web('[scrollY, history.length, innerHeight, document.documentElement.scrollHeight, sessionStorage.kunci]')
+        assert.ok(Math.abs(at[0] - 1800) < 3, at.join())
+        return true
+      })
       assert.equal(await l.web('sessionStorage.kunci'), key, 'data sesi tetap ada')
       assert.ok((await l.state()).canBack)
       await l.command('kembali')
@@ -99,6 +111,16 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       await until('diblokir lagi', async () => (await l.tab()).title === 'Iklan diblokir')
     }),
 
+    uji('iklan di dalam bingkai situs lain ikut diblokir', { cepat: 1 }, async (l) => {
+      await l.go(web.url + '/berbingkai')
+      assert.equal(await until('isi bingkai', () => l.web('window.isi ?? null')), 'diblokir')
+      await sleep(300)
+      assert.deepEqual(framed, [], 'tidak satu pun permintaannya sampai')
+      await call(l, 'allow-ads', true)
+      await until('diizinkan', async () => (await l.web('window.isi ?? null')) === 'tampil')
+      await until('keduanya dimuat', () => framed.includes('gambar') && framed.includes('bingkai'))
+    }),
+
     uji('unduhan: kemajuan, batal, ulang, dan folder pilihan', { cepat: 1, ...saved({ downloadDir: folder }) }, async (l) => {
       await l.go(web.url + '/')
       await l.web(`location.href = ${JSON.stringify(web.url + '/lambat')}, 1`)
@@ -111,7 +133,9 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       assert.ok(!(await l.page('unduhan', 'document.body.innerText.includes("terputus")')), 'tetap tercatat dibatalkan')
       await l.page('unduhan', '[...document.querySelectorAll("button")].find(b => b.textContent === "Unduh lagi").click()')
       const file = join(folder, 'besar.bin')
-      await until('selesai', async () => existsSync(file) && statSync(file).size === 4_000_000)
+      const inside = () => JSON.stringify(readdirSync(folder).map((f) => [f, statSync(join(folder, f)).size]))
+      await until('selesai', async () => existsSync(file) && statSync(file).size === 4_000_000).catch(async (e) => { e.message += ` ${inside()} ${await l.page('unduhan', 'document.body.innerText')}`; throw e })
+      assert.equal(readdirSync(folder).length, 1, 'sisa yang dibatalkan ikut dihapus: ' + inside())
       await l.command('unduhan')
       await until('selesai tercatat', () => l.page('unduhan', 'document.body.innerText.includes("Pindahkan")'))
     }),

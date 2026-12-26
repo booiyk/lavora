@@ -44,6 +44,11 @@ after(() => web.close())
 
 const rows = (l) => l.shell('[...document.querySelectorAll("#hasil .saran-judul")].map(e => e.textContent)')
 const tabs = async (l) => (await l.state()).tabs.map((t) => t.title)
+const broken = (l, cause) => until(`gagal karena ${cause}`, async () => {
+  const p = (await l.tab()).problem
+  assert.match(p?.cause ?? '', cause, JSON.stringify(p))
+  return p
+})
 
 test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) => {
   const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, (t) => use(t, options, run))
@@ -211,13 +216,12 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
 
     uji('halaman gagal dibuka dan http ditawarkan', {}, async (l) => {
       await l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'navigate', arg: 'http://127.0.0.1:2/' }) && 1`)
-      await until('ditolak', async () => (await l.tab()).problem?.cause === 'tolak')
+      await broken(l, /tolak/)
       assert.equal(await l.shell('document.querySelector("#masalah h1").textContent'), 'Situs menolak sambungan')
       const views = await l.views()
       assert.ok(views.find((v) => v.label.startsWith('sisi-')).w > 900, 'bilah melebar untuk pesan galat')
       await l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'navigate', arg: 'tidak-ada.invalid' }) && 1`)
-      await until('nama', async () => /nama|putus/.test((await l.tab()).problem?.cause))
-      assert.equal((await l.tab()).problem.canTryHttp, true)
+      assert.equal((await broken(l, /nama|putus/)).canTryHttp, true)
       await l.go(web.url + '/kopi')
       assert.equal((await l.tab()).problem, null)
       await until('bilah kembali sempit', async () => (await l.views()).find((v) => v.label.startsWith('sisi-')).w === 268)
@@ -226,7 +230,7 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
     uji('kegagalan dikenali tanpa kabar dari mesin web, seperti di Mac', { env: { LAVORA_PENJAGA: '1' } }, async (l) => {
       await l.go(web.url + '/')
       await l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'navigate', arg: 'http://127.0.0.1:2/' }) && 1`)
-      await until('ditolak', async () => (await l.tab()).problem?.cause === 'tolak')
+      await broken(l, /tolak/)
       await l.go(web.url + '/kopi')
       await l.go(web.url + '/berkas').catch(() => {})
     }),
@@ -234,6 +238,8 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
     uji('unduhan', {}, async (l) => {
       await l.go(web.url + '/')
       for (let i = 1; i <= 2; i++) {
+        // Tanpa ketukan pengguna, Windows menanyakan dulu unduhan kedua dari halaman yang sama.
+        await l.go(web.url + '/')
         await l.web(`location.href = '/berkas'`)
         await until('unduhan ke-' + i, () => existsSync(join(l.home, 'Downloads', i === 1 ? 'laporan.bin' : 'laporan (1).bin')) && statSync(join(l.home, 'Downloads', i === 1 ? 'laporan.bin' : 'laporan (1).bin')).size === 50_000)
         await until('selesai', async () => (await l.state()).downloads === 0)

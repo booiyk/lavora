@@ -79,10 +79,12 @@ impl Inti {
             // Halaman tab baru memilih pasangannya sendiri: tab yang terakhir dilihat.
             let last = w.tabs.iter().filter(|t| t.id != me && t.page() != Some("tab-baru")).max_by_key(|t| t.seen).map(|t| t.id);
             if let Some(last) = last {
-                self.pair_up(win, last, me);
+                self.pair_up(win, last, me, me);
             }
-        } else if let Some(new) = self.open(win, NEW_TAB, false, Some(me)) {
-            self.pair_up(win, me, new);
+        } else if let Some(new) = self.open(win, NEW_TAB, true, Some(me)) {
+            // Baru ditampilkan setelah berpasangan. Bila halaman kiri sempat disembunyikan, Windows mengembalikan
+            // fokus ke sana begitu ia tampil lagi, dan perintah berikutnya jatuh ke sisi yang salah.
+            self.pair_up(win, me, new, new);
         }
     }
 
@@ -93,14 +95,13 @@ impl Inti {
         // Satu halaman internal hanya punya satu webview per jendela.
         let same = matches!((w.current().and_then(Tab::page), w.tab(id).and_then(Tab::page)), (Some(a), Some(b)) if a == b);
         if me != id && !same {
-            self.pair_up(win, me, id);
+            self.pair_up(win, me, id, me);
         }
     }
 
-    fn pair_up(&mut self, win: u32, left: u32, right: u32) {
+    fn pair_up(&mut self, win: u32, left: u32, right: u32, active: u32) {
         let Some(w) = self.win_mut(win) else { return };
         w.pair = Some(Pair { left, right, ratio: 0.5 });
-        let active = w.active;
         self.activate(win, active);
     }
 

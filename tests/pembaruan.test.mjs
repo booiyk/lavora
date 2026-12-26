@@ -41,7 +41,7 @@ async function run({ version = '9.0.0-beta.1', served = bytes, sig = signature }
   } catch (e) { e.message += '\n' + l.log; throw e } finally { await l.stop(); server.close() }
 }
 
-test('pembaruan', { concurrency: 4 }, async (t) => {
+test('pembaruan', { concurrency: Number(process.env.UJI_SERENTAK ?? 4) }, async (t) => {
   await Promise.all([
     t.test('versi baru diunduh, diperiksa, lalu siap dipasang', () => run({}, async (is, l) => {
       assert.equal((await is('ready')).version, '9.0.0-beta.1')

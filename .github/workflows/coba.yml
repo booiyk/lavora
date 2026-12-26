@@ -35,5 +35,5 @@ jobs:
           ULANG: ${{ inputs.ulang }}
         run: |
           gagal=0
-          for i in $(seq 1 "$ULANG"); do node --test --test-force-exit --test-concurrency=1 --test-reporter=spec "$BERKAS" || gagal=1; done
+          for i in $(seq 1 "$ULANG"); do node --test --test-force-exit --test-concurrency=1 --test-reporter=spec $BERKAS || gagal=1; done
           exit $gagal

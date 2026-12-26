@@ -314,13 +314,37 @@ pub fn set_default_browser(app: &AppHandle) {
 }
 
 /// Saring permintaan ke domain iklan dan pelacak. Hanya alamat yang cocok yang sampai ke sini, jadi yang lain tidak melambat.
+fn unwanted(core: &ICoreWebView2, url: &str) -> bool {
+    OPTIONS.with_borrow(|o| o.block && blokir::blocked(&host_of(&source(core)), &host_of(url), &o.allowed))
+}
+
 unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
     let mut token = 0;
+    // Cara lama hanya mengabarkan halaman utama, padahal kebanyakan iklan dimuat di bingkai milik situs lain.
+    let every_frame = core.cast::<ICoreWebView2_22>();
     // SAFETY: panggilan COM pada objek hidup, di utas yang memilikinya.
     unsafe {
         for d in blokir::domains() {
-            core.AddWebResourceRequestedFilter(&HSTRING::from(format!("*://*{d}/*")), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+            // Saringan kasar saja; bintang sesudah nama mencakup nomor porta. Yang memutuskan `unwanted`.
+            let at = HSTRING::from(format!("*://*{d}*/*"));
+            match &every_frame {
+                Ok(c) => c.AddWebResourceRequestedFilterWithRequestSourceKinds(&at, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT)?,
+                Err(_) => core.AddWebResourceRequestedFilter(&at, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?,
+            }
         }
+        // Bingkai yang isinya sendiri milik jaringan iklan.
+        core.add_FrameNavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(|core, args| {
+                let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
+                let mut uri = PWSTR::null();
+                args.Uri(&mut uri)?;
+                if unwanted(&core, &take_pwstr(uri)) {
+                    args.SetCancel(true)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         core.add_WebResourceRequested(
             &WebResourceRequestedEventHandler::create(Box::new(|core, args| {
                 let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
@@ -328,10 +352,9 @@ unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
                 args.ResourceContext(&mut context)?;
                 let mut uri = PWSTR::null();
                 args.Request()?.Uri(&mut uri)?;
-                let target = host_of(&take_pwstr(uri));
-                let stop = context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
-                    && OPTIONS.with_borrow(|o| o.block && blokir::blocked(&host_of(&source(&core)), &target, &o.allowed));
-                if stop {
+                let uri = take_pwstr(uri);
+                // Halaman utama boleh dibuka, misalnya saat iklannya sendiri diklik.
+                if context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && unwanted(&core, &uri) {
                     let environment = core.cast::<ICoreWebView2_2>()?.Environment()?;
                     args.SetResponse(&environment.CreateWebResourceResponse(None, 403, w!("Diblokir"), w!(""))?)?;
                 }

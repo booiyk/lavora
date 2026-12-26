@@ -25,7 +25,12 @@ export async function until(what, run, ms = 15_000) {
   const end = Date.now() + ms
   let last
   while (Date.now() < end) {
-    try { last = await run() } catch (e) { if (e instanceof NoInput) throw e; last = String(e) }
+    try { last = await run() } catch (e) {
+      if (e instanceof NoInput) throw e
+      last = String(e)
+      await sleep(60)
+      continue
+    }
     if (last && typeof last !== 'string') return last
     if (typeof last === 'string' && !last.startsWith('Error')) return last
     await sleep(60)
@@ -159,14 +164,14 @@ export class Lavora {
   async tab() { const s = await this.state(); return s.tabs.find((t) => t.id === s.active) }
   async go(url) {
     await this.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(url)}}) && 1`)
-    let since = 0
+    let since = 0, t
     return until('halaman ' + url, async () => {
-      const t = await this.tab()
+      t = await this.tab()
       if (!t.url.startsWith(url) || t.loading || t.problem) return (since = 0) || false
       // Judul tiba sesaat setelah halaman selesai dimuat; sampai saat itu yang tampil alamatnya.
       since ||= Date.now()
       return (!url.includes(t.title.split('/')[0]) || Date.now() - since > 700) && t
-    })
+    }).catch((e) => { e.message += ' ' + JSON.stringify(t); throw e })
   }
 
   /** Jalankan Lavora sekali lagi pada bus yang sama, seperti mengeklik tautan di aplikasi lain. */
