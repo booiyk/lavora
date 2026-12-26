@@ -6,6 +6,7 @@ on:
     inputs:
       situs: { type: string, description: Buka alamat ini saja, dipisah spasi; kosong berarti semua potret }
       ulang: { type: number, default: 10, description: Berapa kali alamat itu dibuka }
+      jeda: { type: string, default: '', description: Tunggu sekian milidetik lalu catat bingkai yang belum selesai }
       edge: { type: boolean, default: false, description: Buka alamatnya di Edge sebagai pembanding, hanya di Windows }
       sistem: { type: string, default: '["macos-latest", "windows-latest"]', description: Sistem yang dipakai }
   push:
@@ -37,6 +38,7 @@ jobs:
         env:
           SITUS: ${{ inputs.situs }}
           ULANG: ${{ inputs.ulang }}
+          JEDA: ${{ inputs.jeda }}
           PEMBANDING: ${{ inputs.edge && 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' || '' }}
         run: node tests/potret.mjs
       - if: ${{ !inputs.situs }}

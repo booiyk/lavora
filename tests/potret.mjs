@@ -69,13 +69,16 @@ const STUCK = `(() => {
   const rest = [...document.querySelectorAll('img[src], script[src], link[rel=stylesheet], iframe')].map((e) => e.src || e.href).filter((u) => u && !done.has(u))
   return JSON.stringify({ siap: document.readyState, onload: performance.timing.loadEventEnd - performance.timing.navigationStart, bingkai: [...document.querySelectorAll('iframe')].map((f) => f.src.slice(0, 120)), belum: rest.slice(0, 12).map((u) => u.slice(0, 160)) })
 })()`
+/** Bingkai yang selesai dimuat tercatat beserta lamanya; yang tidak tercatat masih ditunggu. Dibaca beberapa saat setelah halamannya selesai. */
+const FRAMES = `JSON.stringify([...document.querySelectorAll('iframe')].filter((f) => /^http/.test(f.src)).map((f) => [f.src.slice(0, 60), performance.getEntriesByType('resource').filter((r) => r.name === f.src).map((r) => Math.round(r.duration)).join() || 'belum']))`
+const settled = async (run) => { if (!process.env.JEDA) return; await sleep(Number(process.env.JEDA)); return JSON.parse(await run(FRAMES)) }
 const visit = (l, url) => attempt(url, async () => {
   await l.command('tab-baru')
   const [from, before] = [Date.now(), l.log.length]
   await l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(url)}}) && 1`)
   try {
     const t = await until('halaman ' + url, async () => { const now = await l.tab(); return (now.problem || (!now.loading && now.url.startsWith('http') && now.title)) && now }, 25_000)
-    report.situs.push({ url: t.url, judul: t.title, masalah: t.problem?.cause ?? null, detail: t.problem?.detail ?? null, ms: Date.now() - from })
+    report.situs.push({ url: t.url, judul: t.title, masalah: t.problem?.cause ?? null, detail: t.problem?.detail ?? null, ms: Date.now() - from, bingkai: await settled((js) => l.web(js)) })
   } catch (e) {
     report.situs.push({ url, macet: await l.web(STUCK).then(JSON.parse, String), catatan: l.log.slice(before).split('\n').slice(-40) })
     throw e
@@ -98,7 +101,7 @@ async function rival(exe, urls) {
       const run = (expression) => new Promise((ok) => { ws.onmessage = (m) => ok(JSON.parse(m.data).result?.result?.value); ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })) })
       try {
         await until(url, async () => (await run('location.href !== "about:blank" && document.readyState')) === 'complete', 25_000)
-        report.situs.push({ url, ms: Date.now() - from })
+        report.situs.push({ url, ms: Date.now() - from, bingkai: await settled(run) })
       } catch { report.situs.push({ url, macet: JSON.parse(await run(STUCK)) }) }
       ws.close()
     }
@@ -114,7 +117,7 @@ if (process.env.SITUS) {
       try { for (const url of urls) await visit(l, url) } finally { await l.stop() }
       if (n < 2) console.log(l.log)
     }
-    console.log(report.situs.splice(0).map((x) => x.macet ? 'MACET ' + JSON.stringify(x, null, 1) : `${x.ms} ms ${x.masalah ?? ''} ${x.url}`).join('\n'))
+    console.log(report.situs.splice(0).map((x) => x.macet ? 'MACET ' + JSON.stringify(x, null, 1) : `${x.ms} ms ${x.masalah ?? ''} ${x.url} ${x.bingkai ? JSON.stringify(x.bingkai) : ''}`).join('\n'))
   }
   process.exit()
 }
