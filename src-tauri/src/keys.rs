@@ -224,9 +224,11 @@ mod tests {
         let back = changed(&changed(&mine, "cetak", None), "tandai", None);
         assert!(back.is_empty(), "{back:?}");
         assert!(valid(&mine));
-        for bad in ["D", "Shift+D", "Ctrl+Alt+D", "Ctrl+", "Ctrl+é", "F13", ""] {
+        for bad in ["D", "Shift+D", "Ctrl+", "Ctrl+é", "F13", ""] {
             assert_eq!(usable(bad), false, "{bad}");
         }
+        // Di Windows Ctrl+Alt sama dengan AltGr, yang dipakai untuk mengetik huruf.
+        assert_eq!(usable("Ctrl+Alt+D"), cfg!(target_os = "macos"));
         assert!(usable("F2") && usable("Ctrl+Shift+7") && usable("Alt+P"));
     }
 }
