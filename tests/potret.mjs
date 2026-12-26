@@ -1,7 +1,8 @@
 // Potret Lavora di komputer sungguhan: gambar layar, situs nyata, kemampuan mesin web, dan memori.
 // Bukan uji lulus atau gagal, melainkan bahan untuk dilihat orang sebelum merilis.
 //   node tests/potret.mjs [folder hasil]
-// Dengan SITUS (alamat dipisah spasi) dan ULANG, situs itu saja yang dibuka berkali-kali, untuk mencari sebab yang jarang muncul.
+// Dengan SITUS (alamat dipisah spasi) dan ULANG, situs itu saja yang dibuka berkali-kali, tiap kali dengan profil kosong,
+// untuk mencari sebab yang jarang muncul.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -81,9 +82,12 @@ const visit = (l, url) => attempt(url, async () => {
 })
 
 if (process.env.SITUS) {
-  const l = await Lavora.start({ settings: { onboarded: true } })
-  try { for (let n = Number(process.env.ULANG ?? 10); n > 0; n--) for (const url of process.env.SITUS.split(' ')) await visit(l, url) } finally { await l.stop() }
-  console.log(JSON.stringify(report, null, 2))
+  for (let n = Number(process.env.ULANG ?? 10); n > 0; n--) {
+    const l = await Lavora.start({ settings: { onboarded: true } })
+    try { for (const url of process.env.SITUS.split(' ')) await visit(l, url) } finally { await l.stop() }
+    console.log(report.situs.splice(0).map((x) => x.macet ? 'MACET ' + JSON.stringify(x, null, 1) : `${x.ms} ms ${x.masalah ?? ''} ${x.url}`).join('\n'))
+    if (n < 3) console.log(l.log)
+  }
   process.exit()
 }
 
