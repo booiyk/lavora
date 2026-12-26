@@ -3,7 +3,7 @@ name: Coba
 on:
   workflow_dispatch:
     inputs:
-      sistem: { type: choice, options: [windows-latest, macos-latest, ubuntu-24.04], default: windows-latest, required: true }
+      sistem: { type: choice, options: [windows-latest, macos-latest, macos-15, ubuntu-24.04], default: windows-latest, required: true }
       berkas: { type: string, default: tests/alat.test.mjs, required: true }
       nama: { type: string, description: Pola nama uji; kosong berarti semua }
       ulang: { type: number, default: 1, description: Berapa kali dijalankan }
