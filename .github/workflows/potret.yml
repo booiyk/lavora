@@ -6,6 +6,8 @@ on:
     inputs:
       situs: { type: string, description: Buka alamat ini saja, dipisah spasi; kosong berarti semua potret }
       ulang: { type: number, default: 10, description: Berapa kali alamat itu dibuka }
+      edge: { type: boolean, default: false, description: Buka alamatnya di Edge sebagai pembanding, hanya di Windows }
+      sistem: { type: string, default: '["macos-latest", "windows-latest"]', description: Sistem yang dipakai }
   push:
     branches: [main]
     paths: [tests/potret.mjs, .github/workflows/potret.yml]
@@ -17,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.sistem || '["macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -29,9 +31,13 @@ jobs:
         with: { workspaces: src-tauri, save-if: false }
       - run: npm ci
       - run: npm run build
-      - run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
+      - if: ${{ !inputs.edge }}
+        run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
       - if: inputs.situs
-        env: { SITUS: '${{ inputs.situs }}', ULANG: '${{ inputs.ulang }}' }
+        env:
+          SITUS: ${{ inputs.situs }}
+          ULANG: ${{ inputs.ulang }}
+          PEMBANDING: ${{ inputs.edge && 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' || '' }}
         run: node tests/potret.mjs
       - if: ${{ !inputs.situs }}
         run: node tests/potret.mjs potret

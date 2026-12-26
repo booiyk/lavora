@@ -374,11 +374,30 @@ unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
                 let mut uri = PWSTR::null();
                 args.Uri(&mut uri)?;
                 let uri = take_pwstr(uri);
+                #[cfg(feature = "uji")]
+                {
+                    let mut id = 0;
+                    args.NavigationId(&mut id)?;
+                    eprintln!("bingkai: mulai {id} {}", uri.chars().take(160).collect::<String>());
+                }
                 if unwanted(&core, &uri) {
                     args.SetCancel(true)?;
                     let mut all = cancelled.borrow_mut();
                     all.truncate(30);
                     all.insert(0, uri);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        #[cfg(feature = "uji")]
+        core.add_FrameNavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let (mut status, mut id) = (COREWEBVIEW2_WEB_ERROR_STATUS::default(), 0);
+                    args.WebErrorStatus(&mut status)?;
+                    args.NavigationId(&mut id)?;
+                    eprintln!("bingkai: selesai {id} berhasil {} galat {}", flag(|b| args.IsSuccess(b)), status.0);
                 }
                 Ok(())
             })),
@@ -402,6 +421,8 @@ unsafe fn watch_requests(core: &ICoreWebView2) -> Result<()> {
                     eprintln!("dokumen diminta: {uri}, bingkai yang dibatalkan: {}", frames.borrow().join(" "));
                 }
                 if (context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT || frame()) && unwanted(&core, &uri) {
+                    #[cfg(feature = "uji")]
+                    eprintln!("diblokir: {}", uri.chars().take(160).collect::<String>());
                     let environment = core.cast::<ICoreWebView2_2>()?.Environment()?;
                     args.SetResponse(&environment.CreateWebResourceResponse(None, 403, w!("Diblokir"), w!(""))?)?;
                 }

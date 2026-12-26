@@ -2,9 +2,10 @@
 // Bukan uji lulus atau gagal, melainkan bahan untuk dilihat orang sebelum merilis.
 //   node tests/potret.mjs [folder hasil]
 // Dengan SITUS (alamat dipisah spasi) dan ULANG, situs itu saja yang dibuka berkali-kali, tiap kali dengan profil kosong,
-// untuk mencari sebab yang jarang muncul.
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+// untuk mencari sebab yang jarang muncul. Dengan PEMBANDING, situsnya dibuka di peramban Chromium itu, bukan di Lavora.
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Lavora, site, sleep, until } from './bantu.mjs'
 
@@ -81,12 +82,39 @@ const visit = (l, url) => attempt(url, async () => {
   }
 })
 
+/** Situs yang sama di peramban lain, supaya jelas apakah sebabnya Lavora atau situs dan jaringannya. */
+async function rival(exe, urls) {
+  const base = 'http://127.0.0.1:9333/json'
+  const args = ['--remote-debugging-port=9333', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'pembanding-'))}`, '--no-first-run', '--no-default-browser-check', ...(system === 'linux' ? ['--headless', '--no-sandbox'] : []), 'about:blank']
+  const p = spawn(exe, args, { stdio: 'ignore' })
+  const gone = new Promise((ok) => p.on('exit', ok))
+  try {
+    await until('peramban pembanding', async () => (await fetch(base + '/version')).ok, 30_000)
+    for (const url of urls) {
+      const from = Date.now()
+      const page = await (await fetch(`${base}/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json()
+      const ws = new WebSocket(page.webSocketDebuggerUrl)
+      await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no })
+      const run = (expression) => new Promise((ok) => { ws.onmessage = (m) => ok(JSON.parse(m.data).result?.result?.value); ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })) })
+      try {
+        await until(url, async () => (await run('location.href !== "about:blank" && document.readyState')) === 'complete', 25_000)
+        report.situs.push({ url, ms: Date.now() - from })
+      } catch { report.situs.push({ url, macet: JSON.parse(await run(STUCK)) }) }
+      ws.close()
+    }
+  } finally { p.kill(); await gone; await sleep(1000) }
+}
+
 if (process.env.SITUS) {
+  const urls = process.env.SITUS.split(' ')
   for (let n = Number(process.env.ULANG ?? 10); n > 0; n--) {
-    const l = await Lavora.start({ settings: { onboarded: true } })
-    try { for (const url of process.env.SITUS.split(' ')) await visit(l, url) } finally { await l.stop() }
+    if (process.env.PEMBANDING) await rival(process.env.PEMBANDING, urls)
+    else {
+      const l = await Lavora.start({ settings: { onboarded: true } })
+      try { for (const url of urls) await visit(l, url) } finally { await l.stop() }
+      if (n < 2) console.log(l.log)
+    }
     console.log(report.situs.splice(0).map((x) => x.macet ? 'MACET ' + JSON.stringify(x, null, 1) : `${x.ms} ms ${x.masalah ?? ''} ${x.url}`).join('\n'))
-    if (n < 3) console.log(l.log)
   }
   process.exit()
 }
