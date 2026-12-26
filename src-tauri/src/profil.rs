@@ -44,6 +44,10 @@ pub fn asked() -> String {
 
 /// Ganti pengenal aplikasi sebelum Tauri memakainya untuk folder data, webview, dan pencegah peluncuran ganda.
 pub fn identify(identifier: &mut String) {
+    // Kuki di Windows dan pencegah peluncuran ganda memakai pengenal ini. Uji tidak boleh menyentuh Lavora yang terpasang.
+    if cfg!(all(feature = "uji", not(target_os = "linux"))) {
+        identifier.push_str(".uji");
+    }
     let id = asked();
     if !id.is_empty() {
         *identifier = format!("{identifier}.{id}");
