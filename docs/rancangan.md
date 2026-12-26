@@ -10,7 +10,7 @@ Versi 0.9 memakai Electron. Versi 0.10 memakai Tauri karena inti aplikasinya dim
 
 | | Electron (0.9) | Tauri (0.10) |
 | --- | --- | --- |
-| Pemasang Windows | 129 MB | sekitar 11 MB |
+| Pemasang Windows | 129 MB | sekitar 12 MB |
 | Mesin web | Chromium sendiri, sama di kedua sistem | WebKit di Mac, WebView2 di Windows |
 | Perbaikan keamanan mesin | Harus merilis Lavora baru | Ikut pembaruan sistem |
 | Kendali atas mesin | Penuh | Terbatas pada yang dibuka WebKit dan WebView2 |

@@ -132,6 +132,21 @@ test('alat', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) =
       await until('tanpa video', () => l.shell('/Tidak ada video/.test(document.querySelector("#kabar")?.textContent)'))
     }),
 
+    uji('kabar yang panjang terbaca seluruhnya', {}, async (l) => {
+      await l.go(web.url + '/satu')
+      await l.command('mode-baca')
+      await until('kabarnya muncul', () => l.shell('!!document.querySelector("#kabar .kilas")'))
+      if (process.env.UJI_FOTO) l.shot(join(process.env.UJI_FOTO, 'u-kabar.png'))
+      const cut = await l.shell('(() => { const s = document.querySelector("#kabar .kilas span"); return [s.scrollWidth - s.clientWidth, s.scrollHeight - s.clientHeight] })()')
+      assert.deepEqual(cut, [0, 0], 'tulisannya terpotong')
+    }),
+
+    uji('nama berkas yang sangat panjang tidak memenuhi bilahnya', {}, async (l) => {
+      await l.shell(`window.lavoraPeristiwa('kabar', { icon: 'download', text: 'Mengunduh ${'laporan-'.repeat(30)}.pdf', open: null }), 1`)
+      const tall = await l.shell('document.querySelector("#kabar .kilas").offsetHeight')
+      assert.ok(tall > 38 && tall < 120, `tingginya ${tall}`)
+    }),
+
     uji('tangkapan layar', {}, async (l) => {
       await l.go(web.url + '/tinggi')
       const dir = join(l.home, 'Downloads')

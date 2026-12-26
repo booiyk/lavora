@@ -159,7 +159,7 @@ page({
 </section>
 <section class="cari">
   <div><h2>Tab yang Anda tinggalkan ikut istirahat</h2>
-  <p>Hanya beberapa tab terakhir yang tetap hidup. Sisanya tidur dan berhenti memakai memori, lalu kembali ke posisi semula saat dibuka. Ditulis dengan Rust, pemasang Windows-nya sekitar 11 MB.</p></div>
+  <p>Hanya beberapa tab terakhir yang tetap hidup. Sisanya tidur dan berhenti memakai memori, lalu kembali ke posisi semula saat dibuka. Ditulis dengan Rust, pemasang Windows-nya sekitar 12 MB.</p></div>
   <img src="gambar/kelompok.webp" width="1920" height="1200" loading="lazy" alt="Jendela Lavora dengan kelompok tab Bacaan dan Liburan di bilah kiri. Tab yang sedang tidur tampil lebih redup.">
 </section>
 <section class="cari">
