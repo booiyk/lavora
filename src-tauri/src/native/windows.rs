@@ -127,7 +127,14 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             )?;
             watch_requests(&core)?;
             core.add_NavigationStarting(
-                &NavigationStartingEventHandler::create(Box::new(move |_, _| {
+                &NavigationStartingEventHandler::create(Box::new(move |_, _args| {
+                    #[cfg(feature = "uji")]
+                    if let Some(args) = _args {
+                        let (mut id, mut uri) = (0, PWSTR::null());
+                        args.NavigationId(&mut id)?;
+                        args.Uri(&mut uri)?;
+                        eprintln!("muat tab {tab}: mulai {id} {}", take_pwstr(uri));
+                    }
                     post(move |l| l.navigation_started(win, tab));
                     Ok(())
                 })),
@@ -139,9 +146,11 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             core.add_ContentLoading(
                 &ContentLoadingEventHandler::create(Box::new(move |core, args| {
                     let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
+                    let mut id = 0;
+                    args.NavigationId(&mut id)?;
+                    #[cfg(feature = "uji")]
+                    eprintln!("muat tab {tab}: isi {id}");
                     if flag(|b| args.IsErrorPage(b)) {
-                        let mut id = 0;
-                        args.NavigationId(&mut id)?;
                         seen.set(Some(id));
                     } else {
                         let url = source(&core);
@@ -153,6 +162,13 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             )?;
             core.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |core, args| {
+                    #[cfg(feature = "uji")]
+                    if let Some(args) = &args {
+                        let (mut status, mut id) = (COREWEBVIEW2_WEB_ERROR_STATUS::default(), 0);
+                        args.WebErrorStatus(&mut status)?;
+                        args.NavigationId(&mut id)?;
+                        eprintln!("muat tab {tab}: selesai {id} berhasil {} galat {}", flag(|b| args.IsSuccess(b)), status.0);
+                    }
                     if let (Some(core), Some(args)) = (core, args)
                         && !flag(|b| args.IsSuccess(b))
                     {

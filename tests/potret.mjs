@@ -1,6 +1,7 @@
 // Potret Lavora di komputer sungguhan: gambar layar, situs nyata, kemampuan mesin web, dan memori.
 // Bukan uji lulus atau gagal, melainkan bahan untuk dilihat orang sebelum merilis.
 //   node tests/potret.mjs [folder hasil]
+// Dengan SITUS (alamat dipisah spasi) dan ULANG, situs itu saja yang dibuka berkali-kali, untuk mencari sebab yang jarang muncul.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -60,6 +61,32 @@ const ABILITIES = `(async () => {
   }
 })(), 1`
 
+/** Mengapa sebuah halaman tidak kunjung selesai: menurut mesin webnya sendiri, dan menurut peristiwa yang diterima Lavora. */
+const STUCK = `(() => {
+  const done = new Set(performance.getEntriesByType('resource').map((r) => r.name))
+  const rest = [...document.querySelectorAll('img[src], script[src], link[rel=stylesheet], iframe')].map((e) => e.src || e.href).filter((u) => u && !done.has(u))
+  return JSON.stringify({ siap: document.readyState, onload: performance.timing.loadEventEnd - performance.timing.navigationStart, bingkai: [...document.querySelectorAll('iframe')].map((f) => f.src.slice(0, 120)), belum: rest.slice(0, 12).map((u) => u.slice(0, 160)) })
+})()`
+const visit = (l, url) => attempt(url, async () => {
+  await l.command('tab-baru')
+  const [from, before] = [Date.now(), l.log.length]
+  await l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(url)}}) && 1`)
+  try {
+    const t = await until('halaman ' + url, async () => { const now = await l.tab(); return (now.problem || (!now.loading && now.url.startsWith('http') && now.title)) && now }, 25_000)
+    report.situs.push({ url: t.url, judul: t.title, masalah: t.problem?.cause ?? null, detail: t.problem?.detail ?? null, ms: Date.now() - from })
+  } catch (e) {
+    report.situs.push({ url, macet: await l.web(STUCK).then(JSON.parse, String), catatan: l.log.slice(before).split('\n').slice(-40) })
+    throw e
+  }
+})
+
+if (process.env.SITUS) {
+  const l = await Lavora.start({ settings: { onboarded: true } })
+  try { for (let n = Number(process.env.ULANG ?? 10); n > 0; n--) for (const url of process.env.SITUS.split(' ')) await visit(l, url) } finally { await l.stop() }
+  console.log(JSON.stringify(report, null, 2))
+  process.exit()
+}
+
 const l = await Lavora.start({ settings: { onboarded: true } })
 try {
   await attempt('halaman tab baru', () => l.page('tab-baru', '1'))
@@ -67,21 +94,13 @@ try {
   await shot(l, '1-tab-baru')
   report.memori.awal = await attempt('memori awal', memory)
 
-  for (const url of ['https://id.wikipedia.org/wiki/Indonesia', 'https://github.com/', 'https://www.google.com/', 'https://www.youtube.com/']) {
-    await attempt(url, async () => {
-      await l.command('tab-baru')
-      const from = Date.now()
-      await l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(url)}}) && 1`)
-      const t = await until('halaman ' + url, async () => { const now = await l.tab(); return (now.problem || (!now.loading && now.url.startsWith('http') && now.title)) && now }, 25_000)
-      report.situs.push({ url: t.url, judul: t.title, masalah: t.problem?.cause ?? null, detail: t.problem?.detail ?? null, ms: Date.now() - from })
-    })
-  }
+  for (const url of ['https://id.wikipedia.org/wiki/Indonesia', 'https://github.com/', 'https://www.google.com/', 'https://www.youtube.com/']) await visit(l, url)
   await attempt('penanda', () => l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'bookmark-save', arg: { id: 0, url: 'https://id.wikipedia.org/', title: 'Wikipedia', folder: '' } }) && 1`))
   await sleep(2500)
   await shot(l, '2-situs')
   await attempt('kemampuan', async () => {
     await l.command('tab-baru')
-    await l.go(report.situs.find((x) => !x.masalah).url)
+    await l.go(report.situs.find((x) => !x.masalah && !x.macet).url)
     await l.web(ABILITIES)
     report.kemampuan = await until('kemampuan', () => l.web('window.lavoraKemampuan ?? false'))
   })
