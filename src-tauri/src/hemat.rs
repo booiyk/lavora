@@ -79,8 +79,10 @@ impl Rest {
             return None;
         }
         let until = crate::db::now() + 15_000;
+        let note = if cfg!(feature = "uji") { "window.__lavora_bangun = [Date.now(), history.length, location.href, document.referrer, document.readyState]" } else { "" };
         Some(format!(
             "(() => {{
+              {note}
               if (Date.now() > {until} || history.length > 1 || location.origin !== {origin}) return;
               const store = {store}, x = {x}, y = {y};
               try {{ if (store && !sessionStorage.length) for (const [k, v] of Object.entries(JSON.parse(store))) sessionStorage.setItem(k, v) }} catch {{}}
