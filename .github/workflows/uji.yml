@@ -34,4 +34,6 @@ jobs:
         run: node --test tests/nyala.test.mjs
       # Uji lengkap memakai tetikus dan papan ketik buatan, yang hanya tersedia di layar maya Linux.
       - if: runner.os == 'Linux'
-        run: node --test tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/pembaruan.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs
+        # Tiap uji menjalankan peramban sungguhan, jadi jumlah yang serentak dibatasi menurut kemampuan mesinnya.
+        env: { UJI_SERENTAK: 2 }
+        run: node --test --test-concurrency=2 tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/pembaruan.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs

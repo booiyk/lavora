@@ -806,4 +806,5 @@ addEventListener('contextmenu', (e) => { if (!(e.target instanceof HTMLInputElem
 // Pagi berganti siang tanpa menunggu peristiwa lain.
 setInterval(render, 300_000)
 root.classList.add(...(isMac ? ['macos'] : []))
-void call<WindowState>('ready').then((now) => { s = now; render() })
+// Jawabannya bisa tiba setelah kabar yang lebih baru; kabar itu tidak boleh tertimpa.
+void call<WindowState>('ready').then((now) => { if (!s) { s = now; render() } })

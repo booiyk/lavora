@@ -24,7 +24,7 @@ fn serve(c: TcpStream) {
         let ask: Value = serde_json::from_str(&line).unwrap_or_default();
         let (tx, rx) = channel();
         post(move |l| answer(l, &ask, tx));
-        let reply = rx.recv_timeout(Duration::from_secs(4)).unwrap_or_else(|_| json!({ "error": "tidak ada balasan" }));
+        let reply = rx.recv_timeout(Duration::from_secs(12)).unwrap_or_else(|_| json!({ "error": "tidak ada balasan" }));
         if writeln!(out, "{reply}").is_err() {
             return;
         }

@@ -249,7 +249,8 @@ test('alat', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) =
       await until('data sendiri', () => existsSync(join(other, 'lavora.db')))
       assert.match(await ask(l, 'pengaturan', 'profile-delete', 'p2'), /Tutup dulu/)
       assert.ok(existsSync(join(other, 'lavora.db')))
-      l.x11('search', '--sync', '--onlyvisible', '--name', 'Lavora \\(Kerja\\)')
+      // Jendela lain bisa tertutup saat dicari, dan xdotool menganggapnya galat.
+      await until('jendela profil', () => l.x11('search', '--onlyvisible', '--name', 'Lavora \\(Kerja\\)') || true)
     }),
   ])
 })

@@ -213,10 +213,13 @@ mod tests {
 
     #[test]
     fn pintasan_pengguna() {
-        let c = Mods { ctrl: true, ..Default::default() };
-        let mine = changed(&Changes::new(), "cetak", Some("Ctrl+D"));
-        assert_eq!(find("d", c, &mine), Some("cetak"));
-        assert_eq!(find("p", c, &mine), None, "pintasan lamanya dilepas");
+        let mine = changed(&Changes::new(), "cetak", Some(default("tandai")));
+        // Di Mac pintasannya ditangani menu, bukan `find`.
+        if cfg!(not(target_os = "macos")) {
+            let c = Mods { ctrl: true, ..Default::default() };
+            assert_eq!(find("d", c, &mine), Some("cetak"));
+            assert_eq!(find("p", c, &mine), None, "pintasan lamanya dilepas");
+        }
         assert_eq!(mine.get("tandai").map(String::as_str), Some(""), "yang bentrok kehilangan pintasannya");
         let back = changed(&changed(&mine, "cetak", None), "tandai", None);
         assert!(back.is_empty(), "{back:?}");

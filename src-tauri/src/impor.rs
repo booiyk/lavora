@@ -251,6 +251,7 @@ mod tests {
         assert_eq!(got.bookmarks.iter().map(|b| (b.title.as_str(), b.folder.as_str())).collect::<Vec<_>>(), [("A", ""), ("https://b.id/", "Resep"), ("C", "Kue")]);
         assert_eq!(got.visits.len(), 1, "yang lama, tersembunyi, dan halaman peramban dilewati");
         assert!((now() - got.visits[0].2 - 1000).abs() < 500);
+        drop(db);
         std::fs::remove_dir_all(root).unwrap();
     }
 
