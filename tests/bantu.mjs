@@ -20,6 +20,11 @@ let counter = (process.pid % 80) * 50
 // Semua situs uji ada di komputer ini, jadi proksi hanya mengaburkan sebab kegagalan.
 const withoutProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)))
 
+/** Lavora sisa uji yang dihentikan paksa masih menjawab di portanya, dan uji berikutnya tidak boleh tersambung ke sana. */
+const taken = (port) => new Promise((ok) => {
+  const c = connect(port, '127.0.0.1', () => { c.destroy(); ok(true) }).on('error', () => ok(false))
+})
+
 /** Mac dan Windows tidak punya tetikus dan papan ketik buatan seperti xdotool di layar maya Linux. */
 class NoInput extends Error {}
 
@@ -107,7 +112,8 @@ export class Lavora {
     const l = new Lavora()
     l.bin = app ? bundle() : BIN
     l.home = home ?? mkdtempSync(join(tmpdir(), 'lavora-uji-'))
-    const n = ++counter + 100
+    let n
+    do n = ++counter + 100; while (await taken(21000 + n))
     const data = join(l.home, 'data', 'id.lavora.browser')
     mkdirSync(data, { recursive: true })
     mkdirSync(join(l.home, 'Downloads'), { recursive: true })
@@ -228,7 +234,7 @@ export class Lavora {
   }
   /** Sudut kiri atas isi jendela di layar; bingkai pengelola jendela tidak ikut dihitung. */
   async origin() {
-    const id = this.x11('search', '--onlyvisible', '--name', 'Lavora$').split('\n').at(-1)
+    const id = await until('jendela Lavora', () => this.x11('search', '--onlyvisible', '--name', 'Lavora$').split('\n').at(-1))
     this.x11('mousemove', '--window', id, 0, 0)
     const g = Object.fromEntries(this.x11('getmouselocation', '--shell').split('\n').map((r) => r.split('=')))
     return { x: Number(g.X), y: Number(g.Y) }

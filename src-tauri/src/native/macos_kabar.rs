@@ -96,9 +96,9 @@ pub fn allow_notices(done: Reply<bool>) {
     let Some(center) = center() else { return done(false) };
     let done = once(done);
     let what = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound;
-    // Di komputer uji tidak ada yang bisa menjawabnya.
+    // Di komputer uji tidak ada yang bisa menjawabnya. LAVORA_UJI_DIALOG menampilkan pertanyaan aslinya.
     #[cfg(feature = "uji")]
-    let what = what | UNAuthorizationOptions::Provisional;
+    let what = if std::env::var_os("LAVORA_UJI_DIALOG").is_some() { what } else { what | UNAuthorizationOptions::Provisional };
     center.requestAuthorizationWithOptions_completionHandler(what, &RcBlock::new(move |ok: Bool, _: *mut NSError| done(ok.as_bool())));
 }
 

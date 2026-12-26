@@ -59,6 +59,13 @@ const swiper = async (l, long = 1) => {
   // Situs ujinya hidup di proses ini juga, dan harus tetap menjawab selama geserannya berlangsung.
   return () => promisify(execFile)('xdotool', ['mousemove', at.x + 500, at.y + 300, 'click', '--repeat', 6 * long, '--delay', 15, 6].map(String), { env: l.env })
 }
+
+/** Orang melihat halamannya dulu sebelum menggeser. Mesin yang sibuk kadang baru menggambar lagi setengah detik kemudian. */
+const calm = async (l) => {
+  await l.web('window.tenang = 0, requestAnimationFrame(() => setTimeout(() => requestAnimationFrame(() => { window.tenang = 1 }), 400)), 1')
+  await until('halamannya tenang', () => l.web('window.tenang'))
+}
+
 /** Tidurkan tab yang sedang dilihat, lalu bangunkan lagi. */
 const rewake = async (l) => {
   const id = (await l.tab()).id
@@ -172,7 +179,7 @@ test('situs', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) 
       await sleep(600)
       assert.equal((await l.tab()).title, 'Lebar')
       await l.web('document.getElementById("kotak").scrollLeft = 0')
-      await sleep(300)
+      await calm(l)
       await swipe()
       await until('kembali', async () => { const t = await l.tab(); return t.title === 'Beranda' && !t.loading })
     }),
@@ -181,7 +188,7 @@ test('situs', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) 
       for (const p of ['/', '/dua', '/tiga', '/empat']) await l.go(web.url + p + kind)
       if (process.platform !== 'win32') await rewake(l)
       const swipe = await swiper(l, 25)
-      await sleep(400)
+      await calm(l)
       // Papan sentuh meluncur sesudah jarinya diangkat, jadi sisa geserannya sampai ke halaman yang baru tampil.
       await swipe()
       await until('mundur', async () => { const t = await l.tab(); return t.title !== 'Empat' && !t.loading })
