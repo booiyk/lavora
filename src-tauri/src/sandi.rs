@@ -2,8 +2,8 @@
 //! Kata sandinya dienkripsi dan disimpan di basis data Lavora; kuncinya disimpan sistem di Keychain. Dengan begitu
 //! macOS cukup bertanya sekali, bukan sekali untuk tiap situs.
 use crate::inti::{Inti, post};
-use crate::native;
 use crate::urls::host_of;
+use crate::{native, sertifikat};
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -66,9 +66,9 @@ fn unseal(key: &[u8; 32], origin: &str, user: &str, sealed: &[u8]) -> Option<Str
     String::from_utf8(plain.to_vec()).ok()
 }
 
-/// Sambungan yang bisa dibaca orang lain tidak pernah diisi atau ditawari. Komputer sendiri dikecualikan.
+/// Sambungan yang bisa dibaca orang lain, atau yang pemiliknya tidak pasti, tidak pernah diisi atau ditawari. Komputer sendiri dikecualikan.
 fn safe(origin: &str) -> bool {
-    origin.starts_with("https://") || (origin.starts_with("http://") && ["localhost", "127.0.0.1", "[::1]"].contains(&host_of(origin).as_str()))
+    (origin.starts_with("https://") && !sertifikat::excepted(origin)) || (origin.starts_with("http://") && ["localhost", "127.0.0.1", "[::1]"].contains(&host_of(origin).as_str()))
 }
 
 /// Ambil kunci, lalu lanjutkan di utas utama. Keychain bisa menunggu jawaban pengguna, jadi ditanya dari utas lain.

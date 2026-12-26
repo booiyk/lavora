@@ -33,7 +33,8 @@ async function draw(): Promise<void> {
   update.replaceChildren(updateRow(boot.update))
   const rows: [string, string][] = [['Lavora', boot.version], ['Mesin web', `${ENGINE[boot.platform]} ${boot.engine}`], ['Sistem', `${SYSTEM[boot.platform]} (${boot.arch})`]]
   info.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]),
-    ...(boot.repo ? [h('dt', {}, 'Semua rilis'), h('dd', {}, h('a', { href: `https://github.com/${boot.repo}/releases` }, `github.com/${boot.repo}`))] : []))
+    ...(boot.repo ? [h('dt', {}, 'Semua rilis'), h('dd', {}, h('a', { href: `https://github.com/${boot.repo}/releases` }, `github.com/${boot.repo}`))] : []),
+    ...(boot.report ? [h('dt', {}, 'Ada yang salah?'), h('dd', {}, h('a', { href: boot.report }, 'Laporkan masalah'))] : []))
 }
 on((e) => { if (e === 'refresh') void draw() })
 void draw()

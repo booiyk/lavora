@@ -12,7 +12,7 @@ before(async () => { Object.assign(web, await site({
 })) })
 after(() => web.close())
 
-const uji = (name, run) => test(name, { timeout: 90_000 }, (t) => use(t, { env: { SHELL: '/bin/bash' } }, run))
+const uji = (name, run, env) => test(name, { timeout: 90_000 }, (t) => use(t, { env: { SHELL: '/bin/bash', ...env } }, run))
 const screen = (l) => l.page('terminal', '[...document.querySelectorAll(".xterm-rows > div")].map(r => r.textContent.replace(/\\u00a0/g, " ").trimEnd()).join("\\n")')
 const sees = (l, what) => until(`tulisan ${what}`, async () => { const t = await screen(l); return (what instanceof RegExp ? what.test(t) : t.includes(what)) && { t } })
 const start = async (l) => {
@@ -94,7 +94,7 @@ describe('terminal', { concurrency: Number(process.env.UJI_SERENTAK || 2) }, () 
     await until('judul', async () => (await l.tab()).title === 'Judul saya')
     run(l, 'exit')
     await until('tab tertutup', async () => (await l.state()).tabs.every((t) => t.page !== 'terminal'))
-  })
+  }, { LAVORA_UJI_DIALOG: '1' })
 
   uji('shell tetap berjalan di latar, dan layarnya kembali utuh', async (l) => {
     await l.go(web.url + '/')

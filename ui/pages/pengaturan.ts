@@ -89,7 +89,7 @@ wipe.addEventListener('click', async () => {
   status.textContent = 'Data terpilih sudah dihapus.'
 })
 const dataSection = h('section', { id: 'data' }, h('h2', {}, 'Data penjelajahan'),
-  h('p', { cls: 'pudar' }, 'Rentang waktu berlaku untuk riwayat. Pilihan lain dihapus seluruhnya.'), range, checks, h('div', { cls: 'baris' }, wipe, status))
+  h('p', { cls: 'pudar' }, 'Rentang waktu berlaku untuk riwayat. Pilihan lain dihapus seluruhnya. Untuk satu situs saja, buka situsnya, lalu ketuk gembok di kolom alamat.'), range, checks, h('div', { cls: 'baris' }, wipe, status))
 
 const importBox = importer()
 

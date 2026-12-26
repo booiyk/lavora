@@ -1,5 +1,4 @@
 use crate::db::{Download, now};
-use crate::hemat;
 use crate::native::{self, Progress, Steer};
 use crate::inti::{Inti, post};
 use std::collections::HashSet;
@@ -189,7 +188,7 @@ impl Inti {
         if let Some(set) = BUSY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             set.remove(Path::new(&d.path));
         }
-        hemat::release(self, &d.path);
+        self.release(&d.path);
         if let Some(p) = path {
             d.name = Path::new(&p).file_name().unwrap_or_default().to_string_lossy().into();
             d.path = p;
@@ -244,7 +243,7 @@ impl Inti {
                 if let Some(set) = BUSY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     set.remove(Path::new(&d.path));
                 }
-                hemat::release(self, &d.path);
+                self.release(&d.path);
                 self.everywhere();
                 return (!done).then_some("Unduhan ini sudah tidak bisa dibatalkan.");
             }

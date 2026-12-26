@@ -2,8 +2,9 @@
 //! atau `tab:<jendela>:<tab>:<tindakan>` dan `penanda:<jendela>:<id>:<tindakan>`.
 use crate::commands;
 use crate::inti::{Inti, Win};
+use crate::updater::REPO;
 use crate::urls::NEW_TAB;
-use crate::{keys, profil, terminal};
+use crate::{keys, profil};
 use tauri::menu::{CheckMenuItemBuilder, ContextMenu, Menu, MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, LogicalPosition, Window, Wry};
 
@@ -55,11 +56,7 @@ pub fn clicked(l: &mut Inti, id: &str) {
                 w.send("profil", &());
             }
         }
-        ["keluar"] if terminal::any_busy() => {
-            let win = l.last_window().unwrap_or(0);
-            l.ask_busy(win, "Keluar dari Lavora?", "Keluar", |l| l.app.exit(0));
-        }
-        ["keluar"] => l.app.exit(0),
+        ["keluar"] => _ = l.quit(),
         ["tutup-tab" | "tutup-jendela"] if commands::close_popup(l) => {}
         [cmd] => {
             let win = l.last_window().unwrap_or(0);
@@ -123,6 +120,7 @@ pub fn app_popup(l: &mut Inti, win: u32, x: f64, y: f64) {
             .item(&profiles.build()?)
             .item(&command(a, "privasi", "Privasi", true)?)
             .item(&command(a, "tentang", "Tentang Lavora", true)?)
+            .item(&command(a, "laporkan", "Laporkan masalah…", !REPO.is_empty())?)
             .separator()
             .item(&command(a, "keluar", "Keluar dari Lavora", true)?)
             .build()
@@ -367,6 +365,6 @@ pub fn bar(a: &AppHandle) -> Result<Menu<Wry>> {
         tabs = tabs.item(&item(a, format!("tab-{n}"), &label, &format!("Cmd+{n}"), true)?);
     }
     let window = SubmenuBuilder::new(a, "Jendela").item(&P::minimize(a, Some("Ciutkan"))?).item(&P::maximize(a, Some("Zum"))?).build()?;
-    let help = SubmenuBuilder::new(a, "Bantuan").item(&i("tentang", "Catatan perubahan")?).item(&i("privasi", "Privasi")?).build()?;
+    let help = SubmenuBuilder::new(a, "Bantuan").item(&i("tentang", "Catatan perubahan")?).item(&i("privasi", "Privasi")?).separator().item(&command(a, "laporkan", "Laporkan masalah…", !REPO.is_empty())?).build()?;
     MenuBuilder::new(a).items(&[&app, &file, &edit, &view, &history, &bookmarks, &tabs.build()?, &window, &help]).build()
 }

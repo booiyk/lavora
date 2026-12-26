@@ -67,6 +67,9 @@ fn on_shell(l: &mut Inti, win: u32, name: &str, a: &Value, tx: Reply) {
             alat::allow_http(&host_of(text(a)));
             l.navigate(win, text(a));
         }
+        "trust" => l.trust(win),
+        "site-name" => return l.site_name(win, tx),
+        "site-forget" => l.forget_site(win, text(a).into()),
         "run" if keys::ALL.iter().any(|c| c.0 == text(a)) => run(l, win, text(a)),
         "translate" => l.translate(win, text(a)),
         "split-ratio" => l.split_ratio(win, a.as_f64().unwrap_or(0.5)),
@@ -265,7 +268,7 @@ fn on_page(l: &mut Inti, win: u32, name: &str, a: &Value, tx: Reply) {
         "set-default-browser" => native::set_default_browser(&l.app),
         "update" => out = json!(l.update),
         "update-check" => updater::check(l),
-        "update-install" => updater::install(l),
+        "update-install" => _ = l.leave("Pasang versi baru sekarang?", "Pasang", updater::install),
         "open-release" => {
             if !updater::REPO.is_empty() {
                 l.open(win, &format!("https://github.com/{}/releases", updater::REPO), false, None);
@@ -286,10 +289,30 @@ fn boot(l: &Inti, win: u32, secret: bool) -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "engine": tauri::webview_version().unwrap_or_default(),
         "repo": updater::REPO,
+        "report": report_url(),
         "around": l.win(win).map(Win::around),
         "profile": profil::name(),
         "update": l.update,
     })
+}
+
+/// Formulir masalah baru di GitHub. Yang sudah terisi hanya versi, sistem, dan mesin web; tidak ada data penjelajahan.
+fn report_url() -> Option<String> {
+    let (system, engine) = if cfg!(target_os = "macos") {
+        ("Mac", "WebKit")
+    } else if cfg!(windows) {
+        ("Windows", "WebView2")
+    } else {
+        ("Linux", "WebKitGTK")
+    };
+    let body = format!(
+        "**Apa yang terjadi?**\n\n\n**Apa yang seharusnya terjadi?**\n\n\n**Bagaimana cara mengulanginya?**\n\n\n---\nLavora {}, {system} ({}), {engine} {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::ARCH,
+        tauri::webview_version().unwrap_or_default(),
+    );
+    let form = format!("https://github.com/{}/issues/new", updater::REPO);
+    url::Url::parse_with_params(&form, [("body", body)]).ok().filter(|_| !updater::REPO.is_empty()).map(String::from)
 }
 
 fn save_bookmark(l: &mut Inti, a: &Value) {
@@ -504,6 +527,11 @@ pub fn run(l: &mut Inti, win: u32, cmd: &str) {
             } else if let Some(v) = w.current().filter(|t| t.page() == Some("terminal")).and_then(|_| w.inner.get("terminal")) {
                 let _ = v.set_focus();
                 crate::web::send(v, "temukan", &());
+            }
+        }
+        "laporkan" => {
+            if let Some(form) = report_url() {
+                l.open(win, &form, false, None);
             }
         }
         "muat-ulang" => l.reload(win),

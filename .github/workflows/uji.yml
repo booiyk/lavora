@@ -49,7 +49,7 @@ jobs:
       - name: Uji lengkap di Mac dan Windows
         if: runner.os != 'Linux'
         env: { UJI_SERENTAK: 1 }
-        run: node --test --test-force-exit --test-concurrency=1 tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs
+        run: node --test --test-force-exit --test-concurrency=1 tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/situs.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs
       # Paling akhir, karena pemasangan pembaruan bisa mengganti berkas aplikasinya.
       - name: Uji pembaruan di Mac dan Windows
         if: runner.os != 'Linux'
@@ -59,4 +59,4 @@ jobs:
       - if: runner.os == 'Linux'
         # Tiap uji menjalankan peramban sungguhan, jadi jumlah yang serentak dibatasi menurut kemampuan mesinnya.
         env: { UJI_SERENTAK: 2 }
-        run: node --test --test-concurrency=2 tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/pembaruan.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs
+        run: node --test --test-concurrency=2 tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/situs.test.mjs tests/pembaruan.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs

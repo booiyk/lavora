@@ -109,6 +109,14 @@ impl Tab {
     pub fn asleep(&self) -> bool {
         self.web.is_none() && self.page().is_none() && self.problem.is_none() && is_web(&self.url)
     }
+
+    /// Ingat riwayat webview yang akan ditutup.
+    pub fn remember(&mut self, trail: native::Trail) {
+        self.prior.extend(trail.back);
+        if !trail.forward.is_empty() {
+            self.later = trail.forward;
+        }
+    }
 }
 
 impl Inti {
@@ -234,14 +242,11 @@ impl Inti {
             t.retry = Some(Instant::now());
             return;
         }
-        t.prior.extend(trail.back);
-        if !trail.forward.is_empty() {
-            t.later = trail.forward;
-        }
+        t.remember(trail);
         #[cfg(feature = "uji")]
         eprintln!("tidur tab {id}: {rest:?}");
         t.rest = Some(rest);
-        w.unload(id);
+        self.unload(win, id);
         self.push(win);
     }
 
@@ -257,6 +262,52 @@ impl Inti {
             self.rest(win, id);
         }
         self.drop_pages();
+    }
+
+    /// Bebaskan memori sebuah tab; tabnya sendiri tetap ada di daftar.
+    pub fn unload(&mut self, win: u32, id: u32) {
+        let fetching = self.fetching.iter().any(|f| f.1 == id);
+        let Some(w) = self.win_mut(win) else { return };
+        let Some(t) = w.tab_mut(id) else { return };
+        t.info = native::Info::default();
+        t.turn += 1;
+        (t.loading, t.suspended, t.capturing, t.waiting, t.behind, t.asking) = (false, false, false, None, None, None);
+        let Some(v) = t.web.take() else { return };
+        if fetching && native::hold(&v) {
+            w.forget_place(&v);
+            self.limbo.push((id, v));
+        } else {
+            w.forget(&v);
+        }
+    }
+
+    /// Webview yang masih mengunduh pindah ke jendela lain, karena jendelanya akan ditutup.
+    pub fn hand_over(&mut self, win: u32) {
+        for id in self.win(win).iter().flat_map(|w| &w.tabs).map(|t| t.id).collect::<Vec<_>>() {
+            if self.fetching.iter().any(|f| f.1 == id) {
+                self.unload(win, id);
+            }
+        }
+        let Some(from) = self.win(win).map(|w| w.window.label().to_string()) else { return };
+        let Some(to) = self.windows.iter().rev().find(|w| w.id != win).map(|w| w.window.clone()) else { return };
+        for (_, v) in self.limbo.iter().filter(|x| x.1.window().label() == from) {
+            if let Err(e) = v.reparent(&to) {
+                eprintln!("unduhan gagal dipindahkan: {e}");
+            }
+        }
+    }
+
+    /// Sebuah unduhan selesai. Webview yang disimpan hanya untuknya ikut dibuang.
+    pub fn release(&mut self, path: &str) {
+        self.fetching.retain(|f| f.0 != path);
+        let fetching = &self.fetching;
+        self.limbo.retain(|(tab, v)| {
+            let busy = fetching.iter().any(|f| f.1 == *tab);
+            if !busy {
+                let _ = v.close();
+            }
+            busy
+        });
     }
 
     /// Halaman internal yang tidak dilihat dibuang; datanya tetap ada di Rust.
@@ -302,7 +353,7 @@ impl Inti {
         t.icon = None;
         t.rest = None;
         t.recorded.clear();
-        w.unload(id);
+        self.unload(win, id);
         self.activate(win, id);
     }
 
@@ -317,15 +368,6 @@ impl Inti {
             None => list.push(host),
         }
         self.update_settings(&serde_json::json!({ "awakeSites": list }));
-    }
-}
-
-/// Webview yang masih mengunduh setelah tabnya ditutup; dibuang begitu unduhannya selesai.
-pub fn release(l: &mut Inti, path: &str) {
-    l.fetching.retain(|f| f.0 != path);
-    let done: Vec<usize> = l.limbo.iter().enumerate().filter(|(_, x)| x.0 == path).map(|(i, _)| i).rev().collect();
-    for i in done {
-        let _ = l.limbo.remove(i).1.close();
     }
 }
 

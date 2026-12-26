@@ -7,7 +7,7 @@ use tauri::AppHandle;
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
 /// "pemilik/nama" di GitHub dan kunci publik rilis, diisi saat aplikasi dibuat.
-pub const REPO: &str = match option_env!("LAVORA_REPO") { Some(r) => r, None => "" };
+pub const REPO: &str = match option_env!("LAVORA_REPO") { Some(r) => r, None if cfg!(feature = "uji") => "contoh/lavora", None => "" };
 const PUBKEY: &str = match option_env!("LAVORA_PUBKEY") { Some(k) => k, None => "" };
 const FOUR_HOURS: Duration = Duration::from_secs(4 * 3600);
 

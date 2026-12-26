@@ -59,6 +59,8 @@ export interface TabProblem {
   url: string
   /** https dipilihkan Lavora, jadi http layak ditawarkan. */
   canTryHttp: boolean
+  /** Alamat di jaringan sendiri dengan sertifikat buatan sendiri, jadi pengguna boleh tetap membukanya. */
+  canTrust: boolean
 }
 
 export interface TabState {
@@ -160,7 +162,8 @@ export interface WindowState {
   active: number
   canBack: boolean
   canForward: boolean
-  security: 'secure' | 'insecure' | 'internal' | 'error'
+  /** unverified: terbuka atas izin pengguna, dengan sertifikat buatan sendiri. */
+  security: 'secure' | 'unverified' | 'insecure' | 'internal' | 'error'
   bookmarked: boolean
   zoom: number
   private: boolean
@@ -195,6 +198,8 @@ export interface PageBoot {
   /** Versi WebKit atau WebView2 yang sedang dipakai. */
   engine: string
   repo: string
+  /** Formulir masalah di GitHub; kosong bila versi ini dibuat tanpa alamat rilis. */
+  report: string | null
   /** Sisa jendela di kiri dan kanan halaman ini. */
   around: [number, number]
   profile: string

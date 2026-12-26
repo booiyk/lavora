@@ -30,6 +30,8 @@ before(async () => {
     '/diam': (_q, res) => { res.writeHead(204); res.end() },
     // Sambungannya diputus, dan pemeriksaan sebabnya (HEAD) dibiarkan menunggu.
     '/putus': (req) => { if (req.method === 'GET') req.socket.destroy() },
+    // Tidak pernah selesai dimuat, sedangkan pemeriksaan sebabnya langsung dijawab.
+    '/gantung': (req, res) => { if (req.method === 'HEAD') res.end() },
     '/kue': (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'nama=lavora; Max-Age=3600' })
       res.end(page('Kue', `<p id=kue>${req.headers.cookie ?? 'kosong'}</p>`))
@@ -232,14 +234,6 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
       await until('bilah kembali sempit', async () => (await l.views()).find((v) => v.label.startsWith('sisi-')).w === 268)
     }),
 
-    uji('kegagalan dikenali tanpa kabar dari mesin web, seperti di Mac', { env: { LAVORA_PENJAGA: '1' } }, async (l) => {
-      await l.go(web.url + '/')
-      await l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'navigate', arg: 'http://127.0.0.1:2/' }) && 1`)
-      await broken(l, /tolak/)
-      await l.go(web.url + '/kopi')
-      await l.go(web.url + '/berkas').catch(() => {})
-    }),
-
     uji('halaman milik situs tidak ditutupi pesan galat', {}, async (l) => {
       const still = async (what) => {
         await sleep(1200)
@@ -252,6 +246,30 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
       await still('halaman 404 yang punya isi')
       await l.web(`location.href = '/diam', 1`)
       await still('jawaban kosong 204')
+    }),
+
+    uji('tombol kembali dari halaman gagal menuju halaman yang tadi tampil', {}, async (l) => {
+      await l.go(web.url + '/kopi')
+      await call(l, 'navigate', 'http://127.0.0.1:2/')
+      await broken(l, /tolak/)
+      await until('bisa kembali', async () => (await l.state()).canBack)
+      await l.command('kembali')
+      await until('halaman pertama', async () => { const t = await l.tab(); return t.title === 'Kopi Gayo' && t.url === web.url + '/kopi' && !t.problem && !t.loading })
+      await l.go(web.url + '/dua')
+      await l.web(`location.href = 'http://127.0.0.1:2/lagi', 1`)
+      await broken(l, /tolak/)
+      await l.command('kembali')
+      await until('halaman kedua, bukan yang pertama', async () => { const t = await l.tab(); return t.title === 'Halaman dua' && t.url === web.url + '/dua' && !t.problem && !t.loading })
+    }),
+
+    uji('halaman yang dihentikan sebelum terbuka tidak dianggap gagal', {}, async (l) => {
+      const icon = (await l.go(web.url + '/kopi')).icon
+      await call(l, 'navigate', web.url + '/gantung')
+      await until('memuat', async () => { const t = await l.tab(); return t.loading && t.url.endsWith('/gantung') })
+      await call(l, 'stop', null)
+      await sleep(2000)
+      const t = await l.tab()
+      assert.deepEqual([t.problem, t.loading, t.url, t.title, t.icon], [null, false, web.url + '/kopi', 'Kopi Gayo', icon], 'yang tampil masih halaman sebelumnya')
     }),
 
     uji('sebab kegagalan yang terlambat tidak menimpa alamat baru', {}, async (l) => {
@@ -276,9 +294,13 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
       }
       assert.equal((await l.tab()).url, web.url + '/', 'halaman tidak berpindah')
       assert.equal((await l.tab()).problem, null)
+      // Alamat berkas yang diketik tidak pernah tampil sebagai halaman.
+      await call(l, 'navigate', web.url + '/berkas')
+      await until('unduhan dari alamat yang diketik', () => existsSync(join(l.home, 'Downloads', 'laporan (2).bin')))
+      await until('kembali ke halaman yang masih tampil', async () => { const t = await l.tab(); return t.url === web.url + '/' && t.title === 'Beranda' && !t.loading && !t.problem })
       await l.command('unduhan')
-      const text = await until('daftar unduhan', async () => { const r = await l.page('unduhan', '[...document.querySelectorAll(".unduhan")].map(e => e.innerText)'); return r?.length === 2 && r })
-      assert.match(text[0], /laporan \(1\)\.bin[\s\S]*50 KB, dari 127\.0\.0\.1/)
+      const text = await until('daftar unduhan', async () => { const r = await l.page('unduhan', '[...document.querySelectorAll(".unduhan")].map(e => e.innerText)'); return r?.length === 3 && r })
+      assert.match(text[0], /laporan \(2\)\.bin[\s\S]*50 KB, dari 127\.0\.0\.1/)
     }),
 
     uji('jendela privat tidak meninggalkan jejak', {}, async (l) => {

@@ -68,6 +68,20 @@ pub fn act(view: &tauri::Webview, js: &str, done: impl Fn(String) + Send + 'stat
 #[cfg(not(target_os = "macos"))]
 pub fn destined(_secret: bool, _url: &str, _path: &std::path::Path) {}
 
+/// Hanya WebView2 yang memutus unduhan bila webview asalnya ditutup.
+#[cfg(not(windows))]
+pub fn hold(_view: &tauri::Webview) -> bool {
+    false
+}
+
+/// Di Mac dan Windows izinnya diperiksa Lavora tiap kali sebuah sertifikat ditolak; WebKitGTK mengingatnya sendiri.
+#[cfg(not(target_os = "linux"))]
+pub fn trust(_view: &tauri::Webview, _url: &str, _proof: Vec<u8>) {}
+
+/// WebKitGTK tidak menyediakan caranya.
+#[cfg(target_os = "linux")]
+pub fn unpinch(_view: &tauri::Webview) {}
+
 /// Izin yang pernah dijawab pengguna untuk sebuah situs.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Permission {

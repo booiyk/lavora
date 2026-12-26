@@ -124,7 +124,7 @@ impl Inti {
         t.url.clone_from(&next);
         t.assumed_https = !loops;
         t.loading = true;
-        t.waiting = Some((next.clone(), 0));
+        t.waiting.get_or_insert_default();
         if let (Some(v), Ok(u)) = (&t.web, next.parse()) {
             let _ = v.navigate(u);
         }

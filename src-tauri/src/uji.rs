@@ -1,12 +1,26 @@
 //! Pintu uji otomatis: satu baris JSON masuk, satu baris JSON keluar. Hanya ada pada build dengan fitur `uji`.
-use crate::inti::{Inti, post};
-use crate::{commands, menu};
+use crate::inti::{Inti, Win, post};
+use crate::{commands, menu, native};
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 use tauri::Manager;
+
+type Answer = Box<dyn FnOnce(bool) + Send>;
+thread_local!(static QUESTION: RefCell<Option<(Value, Answer)>> = const { RefCell::new(None) });
+
+/// Dialog milik sistem hanya bisa dijawab dengan tetikus sungguhan di Mac dan Windows, jadi selama uji pertanyaannya
+/// dititipkan di sini. LAVORA_UJI_DIALOG menampilkan dialog aslinya.
+pub fn question(title: &str, text: &str, then: Answer) -> Option<Answer> {
+    if std::env::var_os("LAVORA_UJI_DIALOG").is_some() {
+        return Some(then);
+    }
+    QUESTION.set(Some((json!({ "title": title, "text": text }), then)));
+    None
+}
 
 pub fn start() {
     let Ok(port) = std::env::var("LAVORA_UJI_PORT") else { return };
@@ -45,8 +59,33 @@ fn answer(l: &mut Inti, q: &Value, tx: Sender<Value>) {
         "state" => json!({ "ok": l.state(win) }),
         "windows" => json!({ "ok": l.windows.iter().map(|w| w.id).collect::<Vec<_>>() }),
         "views" => json!({ "ok": views(l) }),
+        "question" => json!({ "ok": QUESTION.with_borrow(|q| q.as_ref().map(|q| q.0.clone())) }),
+        "answer" => {
+            let open = QUESTION.take();
+            let found = open.is_some();
+            if let Some((_, then)) = open {
+                then(q["arg"] == true);
+            }
+            json!({ "ok": found })
+        }
+        "gestures" => json!({ "ok": l.app.webviews().values().map(|v| (v.label().to_string(), json!(native::gestures(v)))).collect::<serde_json::Map<_, _>>() }),
+        // Jari di papan sentuh atau layar sentuh, ditiru sedekat mungkin dengan yang asli.
+        "gesture" => match l.win(win).and_then(Win::current).and_then(|t| t.web.as_ref()) {
+            Some(v) => json!({ "ok": native::gesture(v, text) }),
+            None => json!({ "error": "tidak ada situs" }),
+        },
         "command" => {
             commands::run(l, win, text);
+            json!({ "ok": true })
+        }
+        // Keluar lewat Dock, yang tidak melewati menu Lavora. Seperti aslinya, perintahnya datang di sela pekerjaan Tao.
+        #[cfg(target_os = "macos")]
+        "terminate" => {
+            use objc2::{MainThreadMarker, msg_send, runtime::AnyObject, sel};
+            if let Some(app) = MainThreadMarker::new().map(objc2_app_kit::NSApplication::sharedApplication) {
+                // SAFETY: `terminate:` menerima pengirim apa pun, juga yang kosong.
+                let () = unsafe { msg_send![&app, performSelector: sel!(terminate:), withObject: None::<&AnyObject>, afterDelay: 0.0f64] };
+            }
             json!({ "ok": true })
         }
         "menu" => {

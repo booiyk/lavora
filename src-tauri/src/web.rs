@@ -1,6 +1,6 @@
 //! Pembuatan jendela dan webview. Tiga jenis webview dibedakan dari labelnya:
 //! `sisi-*` (bilah sisi), `dalam-*` (halaman lavora://), dan `web-*`/`popup-*` (situs, tanpa izin apa pun).
-use crate::inti::{Inti, post};
+use crate::inti::{Tab, post};
 use crate::session::Bounds;
 use crate::urls::{host_of, is_external_allowed, is_web};
 use crate::{downloads, hemat, native};
@@ -62,7 +62,15 @@ const HIDDEN: (LogicalPosition<f64>, LogicalSize<f64>) = (LogicalPosition::new(0
 /// Demi memori: tidak ada halaman lama atau proses cadangan yang disimpan, dan tab dari situs yang sama berbagi proses.
 fn common(b: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
     #[cfg(windows)]
-    let b = b.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,SpareRendererForSitePerProcess --process-per-site");
+    let b = {
+        // Geseran dua jari di papan sentuh dikenali oleh `SWIPE`, jadi yang bawaan dimatikan supaya tidak mundur dua kali.
+        const ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,SpareRendererForSitePerProcess,TouchpadOverscrollHistoryNavigation --process-per-site";
+        #[cfg(feature = "uji")]
+        let more = std::env::var("LAVORA_UJI_ARGUMEN").unwrap_or_default();
+        #[cfg(not(feature = "uji"))]
+        let more = "";
+        b.additional_browser_args(&format!("{ARGS} {more}"))
+    };
     #[cfg(target_os = "macos")]
     let b = match crate::profil::store() {
         Some(id) => b.profile_identifier(id),
@@ -95,25 +103,56 @@ pub fn inner(window: &Window, win: u32, page: &'static str, url: &str, color: Co
     window.add_child(b, HIDDEN.0, HIDDEN.1)
 }
 
+/// Geser dua jari di papan sentuh. WebKit mengenalinya sendiri, kecuali di tab yang baru bangun karena riwayatnya masih kosong.
+/// Satu gerakan adalah deretan peristiwa roda yang rapat. Selama isinya masih bisa digulir, geseran bukan perintah.
+/// Yang mengalir sejak halamannya mulai tampil adalah sisa geseran yang membawanya ke sini, jadi dianggap sudah terpakai.
+const SWIPE: &str = "let x = 0, y = 0, last = performance.now(), spent = true, fine = false;
+        const holds = (el, left) => {
+          if (!(el instanceof Element)) return false;
+          const style = getComputedStyle(el), scrolls = el === document.scrollingElement || /auto|scroll/.test(style.overflowX);
+          if (style.overscrollBehaviorX !== 'auto' && (scrolls || el === document.body)) return true;
+          const room = el.scrollWidth - el.clientWidth;
+          if (!scrolls || room < 2) return false;
+          const at = style.direction === 'rtl' ? el.scrollLeft + room : el.scrollLeft;
+          return left ? at > 1 : at < room - 1;
+        };
+        addEventListener('wheel', (e) => {
+          if (!e.isTrusted) return;
+          if (e.timeStamp - last > 200) { x = y = 0; spent = fine = false }
+          last = e.timeStamp;
+          x += e.deltaX; y += Math.abs(e.deltaY);
+          // Roda tetikus bergerak per 120, papan sentuh tidak.
+          fine ||= e.wheelDeltaX % 120 !== 0;
+          spent ||= e.ctrlKey || e.shiftKey || (Math.abs(e.deltaX) > Math.abs(e.deltaY) && e.composedPath().some((el) => holds(el, e.deltaX < 0)));
+          if (spent || !(fine || NOTCHED) || Math.abs(x) < Math.min(400, innerWidth * .3) || y * 2 > Math.abs(x)) return;
+          spent = true;
+          const left = x < 0;
+          // Situs yang memakai gerakan ini untuk dirinya sendiri menolaknya dulu.
+          setTimeout(() => { if (!e.defaultPrevented) { quiet = Date.now() + 500; location.href = token + (left ? ':<' : ':>') } });
+        }, { passive: true });";
+
 /// Ctrl/Cmd+klik dan klik tengah membuka tab di latar. Kata kuncinya acak dan hanya ada di dalam
-/// penutup skrip ini, jadi situs tidak bisa memakainya untuk membanjiri tab.
-fn background_click(token: &str) -> String {
+/// penutup skrip ini, jadi situs tidak bisa memakainya untuk membanjiri tab. `beyond`: riwayat tabnya melewati titik tidur.
+fn signals(token: &str, beyond: bool) -> String {
     let mac = cfg!(target_os = "macos");
     format!(
-        "(() => {{ let quiet = 0; {}
+        "(() => {{ let quiet = 0; const token = '{token}'; {}
         const go = (e) => {{
           if (!e.isTrusted || e.defaultPrevented || !(e.button === 1 || (e.button === 0 && {}))) return;
           const a = e.composedPath().find((x) => x instanceof HTMLAnchorElement && /^https?:/.test(x.href));
           if (!a) return;
           e.preventDefault();
           quiet = Date.now() + 500;
-          location.href = '{token}:' + encodeURIComponent(a.href) + '|' + encodeURIComponent((a.innerText || a.title || '').trim().slice(0, 120));
+          location.href = token + ':' + encodeURIComponent(a.href) + '|' + encodeURIComponent((a.innerText || a.title || '').trim().slice(0, 120));
         }};
-        addEventListener('click', go); addEventListener('auxclick', go); }})()",
+        addEventListener('click', go); addEventListener('auxclick', go);
+        {} }})()",
         // Chromium bertanya 'tinggalkan situs ini?' sebelum tahu bahwa halamannya tidak benar-benar ditinggalkan.
         // Pendengar ini harus dipasang sebelum milik situs, karena di sini urutan pemasanganlah yang menentukan.
         if cfg!(windows) { "addEventListener('beforeunload', (e) => { if (Date.now() < quiet) e.stopImmediatePropagation() }, true);" } else { "" },
-        if mac { "e.metaKey" } else { "e.ctrlKey" }
+        if mac { "e.metaKey" } else { "e.ctrlKey" },
+        // Uji di Linux hanya punya roda tetikus.
+        if beyond || cfg!(windows) { SWIPE.replace("NOTCHED", if cfg!(target_os = "linux") { "true" } else { "false" }) } else { String::new() }
     )
 }
 
@@ -145,12 +184,13 @@ fn base(label: String, url: &str, secret: bool) -> WebviewBuilder<Wry> {
     b
 }
 
-pub fn site(window: &Window, win: u32, tab: u32, url: &str, secret: bool, wake: Option<String>, spelling: bool) -> tauri::Result<Webview> {
-    let token = token();
+pub fn site(window: &Window, win: u32, t: &Tab, secret: bool, wake: Option<String>, spelling: bool) -> tauri::Result<Webview> {
+    let (tab, url, token) = (t.id, t.url.as_str(), token());
+    let beyond = !t.prior.is_empty() || !t.later.is_empty();
     let app = window.app_handle().clone();
     #[allow(unused_mut)]
     let mut b = base(format!("web-{win}-{tab}-{}", NEXT.fetch_add(1, Ordering::Relaxed)), url, secret)
-        .initialization_script(background_click(&token))
+        .initialization_script(signals(&token, beyond))
         .initialization_script(hemat::WATCH)
         .on_navigation(move |u| navigation(u, win, tab, &token))
         .on_new_window(move |u, f| new_window(&app, win, tab, secret, &u, f))
@@ -179,6 +219,11 @@ pub fn site(window: &Window, win: u32, tab: u32, url: &str, secret: bool, wake: 
 
 fn navigation(u: &Url, win: u32, tab: u32, token: &str) -> bool {
     if let Some(target) = u.as_str().strip_prefix(token).and_then(|t| t.strip_prefix(':')) {
+        if let "<" | ">" = target {
+            let back = target == "<";
+            post(move |l| l.swiped(win, tab, back));
+            return false;
+        }
         let (target, name) = target.split_once('|').unwrap_or((target, ""));
         let plain = |s: &str| percent_encoding::percent_decode_str(s).decode_utf8_lossy().into_owned();
         let (target, name) = (plain(target), plain(name));
@@ -199,9 +244,6 @@ fn navigation(u: &Url, win: u32, tab: u32, token: &str) -> bool {
         "http" | "https" => {
             if is_internal(u) {
                 return false; // situs tidak boleh membuka halaman internal
-            }
-            if cfg!(target_os = "macos") {
-                Inti::burst(win, tab);
             }
             // WebKit juga mengabarkan navigasi bingkai di dalam halaman, jadi di sana ditangani saat halamannya mulai tampil.
             if cfg!(windows) && crate::alat::upgrade(u.as_str()).is_some() {

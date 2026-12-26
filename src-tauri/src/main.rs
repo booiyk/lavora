@@ -18,8 +18,10 @@ mod profil;
 mod protocol;
 #[cfg(not(windows))]
 mod sandi;
+mod sertifikat;
 mod session;
 mod settings;
+mod situs;
 mod suggest;
 #[cfg(not(windows))]
 mod tanya;
@@ -119,6 +121,8 @@ fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     keys::set(&settings.value.keys);
     menu::refresh(&handle);
+    #[cfg(target_os = "macos")]
+    native::watch_quit();
     inti::start(handle.clone(), Inti::new(handle, db, settings, session));
     let urls = web_urls(std::env::args().skip(1));
     post(move |l| {

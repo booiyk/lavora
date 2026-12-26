@@ -4,12 +4,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { site, sleep, until, use } from './bantu.mjs'
+import { certificate, site, sleep, until, use } from './bantu.mjs'
 
 const page = (title, body) => `<!doctype html><title>${title}</title><style>input,button{display:block;width:260px;height:32px;margin:8px 0}</style>${body}`
 const form = '<form action="/masuk" method="post"><input id="n" name="n" autocomplete="username"><input id="s" name="s" type="password"><button id="b">Masuk</button></form>'
 let web
+let router
 before(async () => {
+  router = await site({ '/': page('Router', form), '/masuk': page('Sudah masuk', '<h1>Halo</h1>') }, certificate())
   web = await site({
     '/': page('Formulir', form),
     '/masuk': page('Sudah masuk', '<h1>Halo</h1>'),
@@ -21,7 +23,7 @@ before(async () => {
     '/lokasi': page('Lokasi', '<h1 id="h">-</h1><script>window.tanya = () => navigator.geolocation.getCurrentPosition(() => h.textContent = "dapat", (e) => h.textContent = "kode " + e.code)</script>')
   })
 })
-after(() => web.close())
+after(() => { web.close(); router.close() })
 
 const click = async (l, id) => {
   const r = await l.web(`(() => { const r = document.getElementById("${id}").getBoundingClientRect(); return [r.left + 40, r.top + 14] })()`)
@@ -125,6 +127,17 @@ test('kata sandi dan izin', { skip: process.platform !== 'linux', concurrency: N
       assert.match(await asked(l, /Simpan kata sandi/), /dodi/)
       await press(l, 'Nanti saja')
       await calm(l)
+    }),
+
+    uji('situs yang pemiliknya tidak bisa dipastikan tidak ditawari', {}, async (l) => {
+      await l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(router.url + '/')}}) && 1`)
+      await l.trust()
+      await until('router terbuka', async () => { const t = await l.tab(); return t.title === 'Router' && !t.loading })
+      await type(l, 'n', 'admin')
+      await type(l, 's', 'rahasia-router')
+      await click(l, 'b')
+      await until('masuk', async () => (await l.tab()).title === 'Sudah masuk')
+      await calm(l, 'kata sandinya tidak ditawari untuk disimpan')
     }),
 
     uji('jendela privat tidak menyimpan apa pun', {}, async (l) => {

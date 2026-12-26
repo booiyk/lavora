@@ -1,8 +1,10 @@
 // Menjalankan Lavora (build dengan fitur `uji`) dan mengendalikannya lewat soket. Di Linux memakai layar maya;
 // di Mac dan Windows memakai layar yang ada, tanpa tetikus dan papan ketik buatan.
 import { execFileSync, spawn } from 'node:child_process'
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,19 +51,38 @@ export async function use(t, options, run) {
   } finally { await l.stop() }
 }
 
-/** Situs kecil untuk uji: { '/jalur': 'html' | (req, res) => void }. */
-export async function site(routes) {
-  const server = createServer((req, res) => {
+/** Sertifikat yang dibuat sendiri, seperti di router dan NAS: tidak ada pihak yang menjaminnya. `sloppy`: ditulis tidak baku, dan ditolak mentah-mentah oleh Chromium. */
+export function certificate({ sloppy } = {}) {
+  const der = (tag, ...parts) => {
+    const body = Buffer.concat(parts), n = body.length
+    const length = n < 128 ? [n] : n < 256 && !sloppy ? [0x81, n] : [0x82, n >> 8, n & 255]
+    return Buffer.concat([Buffer.from([tag, ...length]), body])
+  }
+  const hex = (s) => Buffer.from(s, 'hex')
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const ecdsa = der(0x30, hex('06082a8648ce3d040302'))
+  const name = der(0x30, der(0x31, der(0x30, hex('0603550403'), der(0x0c, Buffer.from('Router')))))
+  const time = (years) => der(0x17, Buffer.from(new Date(Date.now() + years * 31e9).toISOString().slice(2, 19).replace(/[-:T]/g, '') + 'Z'))
+  const names = der(0x30, der(0x87, Buffer.from([127, 0, 0, 1])), der(0x82, Buffer.from('localhost')))
+  const body = der(0x30, der(0xa0, der(2, hex('02'))), der(2, hex('01'), randomBytes(8)), ecdsa, name, der(0x30, time(-1), time(1)), name,
+    publicKey.export({ type: 'spki', format: 'der' }), der(0xa3, der(0x30, der(0x30, hex('0603551d11'), der(4, names)))))
+  const all = der(0x30, body, ecdsa, der(3, hex('00'), sign('sha256', body, privateKey))).toString('base64')
+  return { key: privateKey.export({ type: 'pkcs8', format: 'pem' }), cert: `-----BEGIN CERTIFICATE-----\n${all}\n-----END CERTIFICATE-----\n` }
+}
+
+/** Situs kecil untuk uji: { '/jalur': 'html' | (req, res) => void }. Dengan `tls`, situsnya memakai https. */
+export async function site(routes, tls, port = 0) {
+  const server = (tls ? createSecureServer : createServer)(tls ?? {}, (req, res) => {
     const r = routes[req.url.split('?')[0]]
     if (typeof r === 'function') return r(req, res)
     res.writeHead(r === undefined ? 404 : 200, { 'content-type': 'text/html; charset=utf-8' })
     res.end(r ?? '')
   })
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+  await new Promise((ok) => server.listen(port, '127.0.0.1', ok))
   // Bila Lavora gagal dibuka, situs ini tidak boleh menahan proses uji sampai batas waktu.
   server.unref()
-  const url = `http://127.0.0.1:${server.address().port}`
-  return { url, close: () => { server.closeAllConnections(); server.close() } }
+  const url = `http${tls ? 's' : ''}://127.0.0.1:${server.address().port}`
+  return { url, server, close: () => { server.closeAllConnections(); server.close() } }
 }
 
 export class Lavora {
@@ -151,6 +172,9 @@ export class Lavora {
   command(arg, win) { return this.ask({ op: 'command', arg, win }) }
   menu(arg) { return this.ask({ op: 'menu', arg }) }
   windows() { return this.ask({ op: 'windows' }) }
+  /** Pertanyaan yang sedang tampil sebagai dialog, misalnya sebelum menghentikan unduhan. */
+  question() { return until('pertanyaan', () => this.ask({ op: 'question' })) }
+  answer(yes) { return this.ask({ op: 'answer', arg: yes }) }
   async eval(label, arg) { return this.ask({ op: 'eval', label, arg }) }
   async view(start) { return until(`webview ${start}`, async () => (await this.views()).find((v) => v.label.startsWith(start))?.label) }
   async shell(js, win) { return this.eval(win ? `sisi-${win}` : `sisi-${(await this.windows()).at(-1)}`, js) }
@@ -174,6 +198,13 @@ export class Lavora {
     }).catch((e) => { e.message += ' ' + JSON.stringify(t); throw e })
   }
 
+  /** Buka situs yang sertifikatnya ditolak, lewat dua tombol yang sama dengan yang ditekan pengguna. */
+  async trust() {
+    for (const text of ['Tetap buka…', 'Tetap buka']) {
+      await until('tombol ' + text, () => this.shell(`(() => { const b = [...document.querySelectorAll('#masalah button')].find((b) => b.textContent === ${JSON.stringify(text)}); b?.click(); return !!b })()`))
+    }
+  }
+
   /** Jalankan Lavora sekali lagi pada bus yang sama, seperti mengeklik tautan di aplikasi lain. */
   async second(...args) {
     const env = { ...this.env, LAVORA_UJI_PORT: '', ...(linux && { DBUS_SESSION_BUS_ADDRESS: readFileSync(join(this.home, 'bus'), 'utf8').trim() }) }
@@ -187,6 +218,10 @@ export class Lavora {
     return { x: Number(g.X), y: Number(g.Y) }
   }
 
+  /** Gerakan jari hanya bisa ditiru lewat jalan uji milik WebView2 dan WKWebView. */
+  needsTouch() { if (linux) throw new NoInput('perlu papan sentuh buatan') }
+  /** Nama domain karangan hanya sampai ke situs uji lewat proksi, dan WKWebView memakai proksi milik Mac. */
+  needsProxy() { if (process.platform === 'darwin') throw new NoInput('perlu proksi untuk nama domain karangan') }
   needsInput() { if (!linux || process.env.UJI_TANPA_MASUKAN) throw new NoInput('perlu tetikus dan papan ketik buatan') }
   x11(...args) {
     this.needsInput()
@@ -198,7 +233,7 @@ export class Lavora {
   shot(file) { execFileSync('import', ['-window', 'root', file], { env: this.env }) }
 
   async quit() {
-    if (this.p.exitCode === null) await this.menu('keluar').catch(() => {})
+    if (this.p.exitCode === null) await this.menu('keluar').then(() => this.answer(true)).catch(() => {})
     await Promise.race([this.exited, sleep(5000, null, { ref: false })])
     // Proses pembantu WebKit bisa hidup sebentar lebih lama daripada Lavora.
     this.#kill()

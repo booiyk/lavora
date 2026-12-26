@@ -1,7 +1,9 @@
 //! Unduhan di WKWebView: kemajuan, batal, jeda, dan lanjut.
 //! WebKit tidak punya jeda. Yang ada adalah pembatalan yang mengembalikan data untuk melanjutkan, dan unduhan baru dari data itu.
 //! Unduhan lanjutan tidak lagi membawa alamat asalnya, sedangkan delegasi Wry menganggap alamat itu selalu ada dan akan
-//! menghentikan aplikasi. Karena itu unduhan lanjutan memakai delegasi milik Lavora sendiri.
+//! menghentikan aplikasi. Karena itu unduhan lanjutan memakai delegasi milik Lavora sendiri, dan unduhan biasa juga beralih
+//! ke sana setelah tujuannya dipilih.
+use super::macos_dialog::{add, vouch};
 use super::{Progress, Steer};
 use crate::downloads::partial;
 use crate::inti::post;
@@ -9,7 +11,9 @@ use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Imp, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_foundation::{NSData, NSError, NSHTTPURLResponse, NSProgressReporting, NSString, NSURL, NSURLResponse, ns_string};
+use objc2_foundation::{
+    NSData, NSError, NSHTTPURLResponse, NSProgressReporting, NSString, NSURL, NSURLAuthenticationChallenge, NSURLCredential, NSURLResponse, NSURLSessionAuthChallengeDisposition, ns_string,
+};
 use objc2_web_kit::{WKDownload, WKDownloadDelegate};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -38,6 +42,8 @@ struct Fetch {
 type Finished = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload);
 type Failed = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload, &NSError, Option<&NSData>);
 type Decide = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload, &NSURLResponse, &NSString, &DynBlock<dyn Fn(*mut NSURL)>);
+type Answer = DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>;
+type Challenged = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKDownload, &NSURLAuthenticationChallenge, &Answer);
 
 thread_local! {
     static ALL: RefCell<Vec<Fetch>> = const { RefCell::new(vec![]) };
@@ -62,6 +68,11 @@ define_class!(
             let path = with(d, |f| partial(&f.path).to_string_lossy().into_owned());
             let url = path.map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p)));
             done.call((url.map_or(std::ptr::null_mut(), Retained::autorelease_ptr),));
+        }
+
+        #[unsafe(method(download:didReceiveAuthenticationChallenge:completionHandler:))]
+        unsafe fn challenged(&self, _d: &WKDownload, c: &NSURLAuthenticationChallenge, done: &Answer) {
+            done.call(vouch(c));
         }
 
         #[unsafe(method(downloadDidFinish:))]
@@ -122,14 +133,19 @@ unsafe extern "C-unwind" fn failed(_this: &AnyObject, _sel: Sel, d: &WKDownload,
     ended(d, false);
 }
 
+/// Unduhan memeriksa sertifikat situsnya sekali lagi.
+unsafe extern "C-unwind" fn challenged(_this: &AnyObject, _sel: Sel, _d: &WKDownload, c: &NSURLAuthenticationChallenge, done: &Answer) {
+    done.call(vouch(c));
+}
+
 /// Dipanggil dari delegasi navigasi; lihat macos_dialog.rs.
 pub fn download_started(d: Retained<WKDownload>) {
     // SAFETY: delegasinya baru dipasang Wry, dan tanda tangan metodenya sama dengan yang diumumkan WKDownloadDelegate.
     unsafe {
         if DECIDE.get().is_none()
-            && let Some(target) = d.delegate()
+            && let Some(delegate) = d.delegate()
         {
-            let target: &AnyObject = target.as_ref();
+            let target: &AnyObject = delegate.as_ref();
             let class = std::ptr::from_ref(target.class()).cast_mut();
             let s = sel!(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:);
             let old = objc2::ffi::class_replaceMethod(class, s, std::mem::transmute::<Decide, Imp>(decide), c"v@:@@@@?".as_ptr());
@@ -137,6 +153,10 @@ pub fn download_started(d: Retained<WKDownload>) {
             objc2::ffi::class_replaceMethod(class, sel!(downloadDidFinish:), std::mem::transmute::<Finished, Imp>(finished), c"v@:@".as_ptr());
             let s = sel!(download:didFailWithError:resumeData:);
             objc2::ffi::class_replaceMethod(class, s, std::mem::transmute::<Failed, Imp>(failed), c"v@:@@@".as_ptr());
+            add(target, sel!(download:didReceiveAuthenticationChallenge:completionHandler:), std::mem::transmute::<Challenged, Imp>(challenged), c"v@:@@@?");
+            // WebKit mencatat metode yang tersedia saat delegasi dipasang, jadi pasang sekali lagi.
+            d.setDelegate(None);
+            d.setDelegate(Some(&delegate));
         }
     }
     ALL.with_borrow_mut(|all| {
@@ -165,9 +185,15 @@ fn resumable(r: &NSHTTPURLResponse) -> bool {
 
 /// Tujuan sebuah unduhan baru saja dipilih; dipanggil dari dalam `decide`.
 pub fn destined(secret: bool, url: &str, path: &Path) {
-    if let Some(d) = CHOOSING.with_borrow(Clone::clone) {
-        with(&d, |f| (f.secret, f.url, f.path) = (secret, url.into(), path.into()));
-    }
+    let Some(d) = CHOOSING.with_borrow(Clone::clone) else { return };
+    with(&d, |f| (f.secret, f.url, f.path) = (secret, url.into(), path.into()));
+    // Delegasi milik Wry hilang bersama webview-nya, dan akhir unduhannya tidak pernah terdengar. Penggantinya dipasang
+    // setelah `decide` selesai, karena WebKit masih memakai yang lama.
+    let path = path.to_string_lossy().into_owned();
+    post(move |_| {
+        // SAFETY: dipanggil di utas utama, dan delegasinya hidup selama aplikasi berjalan.
+        at(&path, |f| unsafe { f.d.setDelegate(Some(ProtocolObject::from_ref(&*mine()))) });
+    });
 }
 
 pub fn progress(_url: &str, path: &str) -> Option<Progress> {

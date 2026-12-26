@@ -1,17 +1,22 @@
 use super::{Info, Options, Reply, Shot, Trail, ask};
 use crate::blokir;
+use crate::inti::run;
+use crate::urls::{host_of, within};
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObjectProtocol, Sel};
+use objc2::runtime::{AnyObject, Imp, NSObjectProtocol, Sel};
 use objc2::{msg_send, sel};
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSView, NSWorkspace};
-use objc2_foundation::{NSBundle, NSData, NSDictionary, NSError, NSString, NSURL};
+use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSView, NSWorkspace};
+use objc2_foundation::{NSArray, NSBundle, NSData, NSDictionary, NSError, NSString, NSURL};
 use objc2_web_kit::{
-    WKBackForwardListItem, WKContentRuleList, WKContentRuleListStore, WKMediaCaptureState, WKMediaPlaybackState, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKBackForwardListItem, WKContentRuleList, WKContentRuleListStore, WKMediaCaptureState, WKMediaPlaybackState, WKWebView, WKWebViewConfiguration, WKWebsiteDataRecord,
+    WKWebsiteDataStore,
 };
 use std::cell::{Cell, RefCell};
-use std::sync::LazyLock;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use tauri::{AppHandle, Webview, Window};
 
 /// Lewat metode WebKit yang belum diumumkan, tetapi dipakai banyak peramban Mac. Bila suatu saat hilang, tombolnya diam saja.
@@ -21,8 +26,21 @@ fn has(v: &WKWebView, s: Sel) -> bool {
     v.respondsToSelector(s)
 }
 
-pub fn watchdog() -> bool {
-    true
+/// Keluar lewat Dock, atau karena Mac dimatikan, tidak melewati menu Lavora. Tao tidak menanyakannya,
+/// jadi metodenya ditambahkan ke delegasi aplikasinya.
+pub fn watch_quit() {
+    unsafe extern "C-unwind" fn may_quit(_: &AnyObject, _: Sel, _: &AnyObject) -> NSApplicationTerminateReply {
+        let free = Arc::new(AtomicBool::new(false));
+        let answer = free.clone();
+        run(Box::new(move |l| answer.store(l.quit(), Ordering::Relaxed)));
+        if free.load(Ordering::Relaxed) { NSApplicationTerminateReply::TerminateNow } else { NSApplicationTerminateReply::TerminateCancel }
+    }
+    let app = MainThreadMarker::new().map(NSApplication::sharedApplication);
+    if let Some(d) = app.and_then(|a| a.delegate()) {
+        let imp: unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> NSApplicationTerminateReply = may_quit;
+        // SAFETY: tanda tangannya sama dengan yang diumumkan NSApplicationDelegate; balasannya bilangan seukuran NSUInteger.
+        unsafe { super::macos_dialog::add(d.as_ref(), sel!(applicationShouldTerminate:), std::mem::transmute::<_, Imp>(imp), c"Q@:@") };
+    }
 }
 
 /// WKWebView tidak menyebut dirinya Safari, sehingga banyak situs menganggapnya tidak didukung.
@@ -48,13 +66,17 @@ pub fn web(v: &tauri::webview::PlatformWebview) -> &WKWebView {
     unsafe { &*v.inner().cast::<WKWebView>() }
 }
 
-pub fn attach(view: &Webview, _win: u32, tab: Option<u32>) {
+pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
     if let Some(tab) = tab {
         ask(view, move |v| {
             // Bawaan Mac membiarkan situs membuka jendela tanpa ketukan pengguna, tidak seperti WebKit di Linux.
             // SAFETY: dipanggil di utas utama.
-            unsafe { web(&v).configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
-            super::macos_dialog::install(web(&v), tab);
+            unsafe {
+                web(&v).configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false);
+                web(&v).setAllowsBackForwardNavigationGestures(true);
+                web(&v).setAllowsMagnification(true);
+            }
+            super::macos_dialog::install(web(&v), win, tab);
             super::macos_sandi::install_passwords(web(&v), tab);
         });
         apply(view);
@@ -97,6 +119,12 @@ pub fn set_muted(view: &Webview, muted: bool) {
             unsafe { msg_send![v, _setPageMuted: usize::from(muted)] }
         }
     });
+}
+
+/// Kembalikan halaman yang diperbesar dengan cubitan.
+pub fn unpinch(view: &Webview) {
+    // SAFETY: dipanggil di utas utama.
+    ask(view, |v| unsafe { web(&v).setMagnification(1.0) });
 }
 
 /// Halaman inikah yang sedang menerima ketikan?
@@ -157,6 +185,51 @@ pub fn private_configuration() -> Retained<WKWebViewConfiguration> {
 /// Penyimpanan sementara lenyap bersama pemakai terakhirnya.
 pub fn forget_private() {
     PRIVATE.with_borrow_mut(|s| *s = None);
+}
+
+/// Nama situs yang menaungi sebuah halaman menurut WebKit, misalnya google.com untuk mail.google.com.
+pub fn site_of(view: &Webview, url: &str, done: Reply<String>) {
+    let host = host_of(url);
+    site_data(view, move |_, all| {
+        // SAFETY: pembacaan properti di utas utama.
+        let names = all.iter().map(|r| unsafe { r.displayName() }.to_string()).filter(|n| within(&host, n));
+        done(names.max_by_key(String::len).unwrap_or(host.clone()));
+    });
+}
+
+pub fn forget_site(view: &Webview, site: &str, _origins: Vec<String>, done: Reply<()>) {
+    let site = site.to_string();
+    site_data(view, move |store, all| {
+        let once = Cell::new(Some(done));
+        let finished = RcBlock::new(move || {
+            if let Some(done) = once.take() {
+                done(());
+            }
+        });
+        // SAFETY: dipanggil di utas utama; WebKit menyalin bloknya.
+        unsafe {
+            let ours: Vec<_> = all.iter().filter(|r| within(&r.displayName().to_string(), &site)).cloned().collect();
+            let types = WKWebsiteDataStore::allWebsiteDataTypes(MainThreadMarker::new_unchecked());
+            store.removeDataOfTypes_forDataRecords_completionHandler(&types, &NSArray::from_retained_slice(&ours), &finished);
+        }
+    });
+}
+
+fn site_data(view: &Webview, then: impl FnOnce(&WKWebsiteDataStore, Vec<Retained<WKWebsiteDataRecord>>) + Send + 'static) {
+    ask(view, move |v| {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        // SAFETY: seluruhnya di utas utama, dan WebKit memanggil baliknya di utas yang sama dengan daftar yang sah.
+        unsafe {
+            let store = web(&v).configuration().websiteDataStore();
+            let (same, once) = (store.clone(), Cell::new(Some(then)));
+            let got = RcBlock::new(move |all: NonNull<NSArray<WKWebsiteDataRecord>>| {
+                if let Some(then) = once.take() {
+                    then(&same, all.as_ref().to_vec());
+                }
+            });
+            store.fetchDataRecordsOfTypes_completionHandler(&WKWebsiteDataStore::allWebsiteDataTypes(mtm), &got);
+        }
+    });
 }
 
 pub fn is_default_browser() -> bool {
@@ -265,4 +338,34 @@ pub fn apply(view: &Webview) {
             });
         }
     });
+}
+
+/// Gerakan jari yang diizinkan: geser untuk kembali atau maju, dan cubit.
+#[cfg(feature = "uji")]
+pub fn gestures(view: &Webview) -> Vec<bool> {
+    // SAFETY: pembacaan properti di utas utama.
+    ask(view, |v| unsafe { vec![web(&v).allowsBackForwardNavigationGestures(), web(&v).allowsMagnification()] }).unwrap_or_default()
+}
+
+/// Geser memakai jalan yang juga dipakai uji milik WebKit sendiri; hanya bekerja bila gerakannya diizinkan.
+#[cfg(feature = "uji")]
+pub fn gesture(view: &Webview, kind: &str) -> bool {
+    let kind = kind.to_string();
+    ask(view, move |v| {
+        let v = web(&v);
+        // SAFETY: metode tersembunyinya diperiksa dulu, tidak menerima argumen, dan mengembalikan BOOL.
+        unsafe {
+            match kind.as_str() {
+                "cubit" => v.setMagnification(2.0),
+                "geser" if !has(v, sel!(_beginBackSwipeForTesting)) => return false,
+                "geser" => {
+                    let begun: bool = msg_send![v, _beginBackSwipeForTesting];
+                    return begun && msg_send![v, _completeBackSwipeForTesting];
+                }
+                _ => return false,
+            }
+        }
+        true
+    })
+    .unwrap_or(false)
 }

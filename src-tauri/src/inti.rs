@@ -7,7 +7,7 @@ use crate::suggest::{self, Candidate, Kind, Reply, Suggestion};
 use crate::updater::UpdateState;
 use crate::urls::{self, NEW_TAB, host_of, internal_page, is_web};
 use crate::belah::Pair;
-use crate::{alat, downloads, hemat, icons, keys, native, terminal, web};
+use crate::{alat, downloads, hemat, icons, keys, native, sertifikat, terminal, web};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -15,7 +15,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tauri::webview::Color;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Rect, Theme, Webview, Window, WindowEvent};
 
@@ -84,6 +84,28 @@ pub struct Problem {
     pub can_try_http: bool,
 }
 
+impl Problem {
+    /// Bisakah pengguna tetap membukanya? Hanya bila sertifikatnya terlihat, dan alamatnya di jaringan sendiri.
+    fn can_trust(&self) -> bool {
+        self.cause == "sertifikat" && sertifikat::seen(&self.url)
+    }
+
+    fn state(&self) -> Value {
+        let mut s = json!(self);
+        s["canTrust"] = self.can_trust().into();
+        s
+    }
+}
+
+/// Yang tampil di sebuah tab sebelum alamat lain diminta; kosong bila belum ada yang tampil.
+#[derive(Default)]
+pub struct Shown {
+    url: String,
+    title: String,
+    icon: Option<String>,
+    problem: Option<Problem>,
+}
+
 pub struct Tab {
     pub id: u32,
     pub title: String,
@@ -100,8 +122,10 @@ pub struct Tab {
     pub assumed_https: bool,
     /// Situs yang baru saja dialihkan ke https; bila ia kembali ke http, situsnya memang tidak mendukung https.
     pub upgraded: String,
-    /// Alamat yang diminta tetapi belum mulai tampil, dan berapa kali ia terlihat diam.
-    pub waiting: Option<(String, u8)>,
+    /// Terisi selama alamat yang diminta belum mulai tampil.
+    pub waiting: Option<Shown>,
+    /// Halaman yang masih ada di balik pesan gagal.
+    pub behind: Option<Shown>,
     /// Bertambah tiap kali tab ini menuju alamat lain.
     pub turn: u32,
     pub recorded: String,
@@ -128,13 +152,40 @@ impl Tab {
     fn new(id: u32, url: &str) -> Self {
         Self {
             id, title: String::new(), url: url.into(), icon: None, pinned: false, loading: false, problem: None, web: None, zoom: 1.0,
-            opener: None, info: native::Info::default(), assumed_https: false, upgraded: String::new(), waiting: None, turn: 0, recorded: String::new(),
+            opener: None, info: native::Info::default(), assumed_https: false, upgraded: String::new(), waiting: None, behind: None, turn: 0, recorded: String::new(),
             group: String::new(), seen: Instant::now(), asking: None, retry: None, suspended: false, capturing: false, #[cfg(not(windows))] login: None, rest: None, prior: vec![], later: vec![],
         }
     }
 
     pub fn page(&self) -> Option<&'static str> {
         internal_page(&self.url)
+    }
+
+    /// Tab ini menuju alamat lain. Yang masih tampil diingat, juga bila permintaan sebelumnya belum sempat terbuka.
+    fn ask_for(&mut self, url: &str) {
+        let shown = Shown {
+            url: std::mem::replace(&mut self.url, url.into()),
+            title: std::mem::take(&mut self.title),
+            icon: self.icon.take(),
+            problem: self.problem.take(),
+        };
+        self.waiting.get_or_insert(shown);
+        self.turn += 1;
+        self.loading = true;
+    }
+
+    /// Alamat yang diminta tidak jadi terbuka, jadi tabnya kembali ke halaman yang masih tampil.
+    fn give_up(&mut self) {
+        self.loading = false;
+        if let Some(s) = self.waiting.take() {
+            self.show(s);
+        }
+    }
+
+    fn show(&mut self, s: Shown) {
+        if !s.url.is_empty() {
+            (self.url, self.title, self.icon, self.problem) = (s.url, s.title, s.icon, s.problem);
+        }
     }
 
     pub fn shown_title(&self) -> String {
@@ -160,9 +211,32 @@ impl Tab {
         json!({
             "id": self.id, "title": self.shown_title(), "url": self.url, "icon": if self.page().is_some() { None } else { self.icon.as_ref() },
             "loading": self.loading, "audible": self.info.audible, "muted": self.info.muted, "pinned": self.pinned,
-            "page": self.page(), "problem": self.problem, "asleep": self.asleep(), "group": self.group,
+            "page": self.page(), "problem": self.problem.as_ref().map(Problem::state), "asleep": self.asleep(), "group": self.group,
         })
     }
+}
+
+/// Kalimat dialog tentang hal yang akan ikut berhenti; kosong berarti tidak ada yang perlu ditanyakan.
+fn at_stake(terminal: bool, files: &[Download]) -> String {
+    let mut text = vec![];
+    if terminal {
+        text.push("Masih ada program yang berjalan di terminal. Program itu akan ikut dihentikan.".to_string());
+    }
+    match files {
+        [] => {}
+        [d] => text.push(format!("\"{}\" belum selesai diunduh. Unduhannya akan dihentikan dan harus diulang dari awal.", d.name)),
+        all => text.push(format!("{} unduhan belum selesai. Semuanya akan dihentikan dan harus diulang dari awal.", all.len())),
+    }
+    text.join("\n\n")
+}
+
+/// Unduhan yang terputus tidak bisa dilanjutkan nanti, dan sisanya bisa dikira berkas jadi.
+fn stop(all: &[Download]) {
+    for d in all {
+        native::steer(&d.url, &d.path, native::Steer::Cancel);
+    }
+    #[cfg(target_os = "macos")]
+    downloads::sweep(all);
 }
 
 pub struct ClosedTab {
@@ -271,17 +345,6 @@ impl Win {
         let _ = v.close();
     }
 
-    /// Bebaskan memori sebuah tab; tabnya sendiri tetap ada di daftar.
-    pub fn unload(&mut self, id: u32) {
-        let Some(t) = self.tab_mut(id) else { return };
-        t.info = native::Info::default();
-        t.turn += 1;
-        (t.loading, t.suspended, t.capturing, t.waiting, t.asking) = (false, false, false, None, None);
-        if let Some(v) = t.web.take() {
-            self.forget(&v);
-        }
-    }
-
     pub fn side(&self) -> u32 {
         if self.compact && !self.peek { RAIL } else { self.side_width }
     }
@@ -335,7 +398,7 @@ impl Win {
     fn security(&self) -> &'static str {
         match self.current() {
             Some(t) if t.problem.is_some() => "error",
-            Some(t) if t.url.starts_with("https:") => "secure",
+            Some(t) if t.url.starts_with("https:") => if sertifikat::excepted(&t.url) { "unverified" } else { "secure" },
             Some(t) if is_web(&t.url) && !urls::is_local(&host_of(&t.url)) => "insecure",
             _ => "internal",
         }
@@ -373,8 +436,8 @@ pub struct Inti {
     pub questions: Vec<crate::tanya::Question>,
     /// Unduhan yang berjalan dan tab asalnya, supaya tab itu tidak ditidurkan.
     pub fetching: Vec<(String, u32)>,
-    /// Webview dari tab yang sudah ditutup tetapi unduhannya belum selesai.
-    pub limbo: Vec<(String, Webview)>,
+    /// Webview dari tab yang sudah ditutup tetapi unduhannya belum selesai, dengan nomor tabnya.
+    pub limbo: Vec<(u32, Webview)>,
     /// Dijalankan setelah keadaan dilepas, untuk hal yang menunggu pengguna seperti menu.
     pub after: Vec<Box<dyn FnOnce()>>,
     next: u32,
@@ -431,7 +494,7 @@ impl Inti {
         Some(json!({
             "tabs": w.tabs.iter().map(Tab::state).collect::<Vec<_>>(),
             "active": w.active,
-            "canBack": t.is_some_and(|t| t.info.can_back || !t.prior.is_empty()),
+            "canBack": t.is_some_and(|t| t.info.can_back || t.behind.is_some() || !t.prior.is_empty()),
             "canForward": t.is_some_and(|t| t.info.can_forward || !t.later.is_empty()),
             "security": w.security(),
             "bookmarked": is_web(url) && self.db.bookmark_for(url).is_ok_and(|b| b.is_some()),
@@ -644,11 +707,27 @@ impl Inti {
         }
     }
 
+    fn running(&self) -> Vec<Download> {
+        self.downloads(true).into_iter().filter(|d| d.state == "progress").collect()
+    }
+
+    /// Unduhan yang berhenti bila jendela ini ditutup. Selain itu unduhan tidak bergantung pada jendelanya.
+    fn ended_by(&self, id: u32) -> Vec<Download> {
+        let Some(secret) = self.win(id).map(|w| w.secret) else { return vec![] };
+        let last = !self.windows.iter().any(|w| w.id != id);
+        let last_secret = secret && !self.windows.iter().any(|w| w.id != id && w.secret);
+        // Di Mac Lavora tetap berjalan tanpa jendela.
+        let ends = |d: &Download| if d.id < 0 { last_secret } else { last && !cfg!(target_os = "macos") };
+        self.running().into_iter().filter(ends).collect()
+    }
+
     /// Balasannya `true` bila jendela harus tetap terbuka sampai pengguna menjawab.
     fn closing(&mut self, id: u32) -> bool {
-        let busy = self.win(id).is_some_and(|w| !w.sure && w.tabs.iter().any(|t| terminal::busy(&t.url)));
-        if busy {
-            self.ask_busy(id, "Tutup jendela ini?", "Tutup", move |l| {
+        let Some(w) = self.win(id) else { return false };
+        let ended = self.ended_by(id);
+        let text = at_stake(w.tabs.iter().any(|t| terminal::busy(&t.url)), &ended);
+        if !w.sure && !text.is_empty() {
+            self.confirm(id, "Tutup jendela ini?", &text, "Tutup", move |l| {
                 if let Some(w) = l.win_mut(id) {
                     w.sure = true;
                     let _ = w.window.close();
@@ -656,6 +735,8 @@ impl Inti {
             });
             return true;
         }
+        stop(&ended);
+        self.hand_over(id);
         let normal = self.windows.iter().filter(|w| !w.secret).count();
         if normal == 1 && self.win(id).is_some_and(|w| !w.secret) {
             self.save_session();
@@ -692,13 +773,23 @@ impl Inti {
             self.save_session();
         }
         self.session.frozen = true;
-        // Unduhan yang terputus tidak bisa dilanjutkan nanti, dan sisanya bisa dikira berkas jadi.
-        let all = self.downloads(true);
-        for d in all.iter().filter(|d| d.state == "progress") {
-            native::steer(&d.url, &d.path, native::Steer::Cancel);
+        stop(&self.running());
+    }
+
+    /// Jalankan `then`, yang menutup Lavora, setelah pengguna setuju menghentikan yang masih berjalan.
+    /// Balasannya `true` bila tidak ada yang perlu ditanyakan.
+    pub fn leave(&mut self, title: &str, yes: &str, then: impl FnOnce(&mut Inti) + Send + 'static) -> bool {
+        let text = at_stake(terminal::any_busy(), &self.running());
+        if text.is_empty() {
+            then(self);
+            return true;
         }
-        #[cfg(target_os = "macos")]
-        crate::downloads::sweep(&all);
+        self.confirm(self.last_window().unwrap_or(0), title, &text, yes, then);
+        false
+    }
+
+    pub fn quit(&mut self) -> bool {
+        self.leave("Keluar dari Lavora?", "Keluar", |l| l.app.exit(0))
     }
 
     /// Alamat dari aplikasi lain atau dari baris perintah.
@@ -778,16 +869,15 @@ impl Inti {
             if let Some(better) = alat::upgrade(&w.tabs[i].url) {
                 (w.tabs[i].url, w.tabs[i].assumed_https, w.tabs[i].upgraded) = (better, true, host);
             }
-            let url = w.tabs[i].url.clone();
             let rest = w.tabs[i].rest.take().and_then(|r| r.script());
             #[cfg(feature = "uji")]
             eprintln!("bangun tab {id}: {}", if rest.is_some() { "dengan keadaan lama" } else { "dari awal" });
-            match web::site(&w.window, win, id, &url, w.secret, rest, spelling) {
+            match web::site(&w.window, win, &w.tabs[i], w.secret, rest, spelling) {
                 Ok(v) => {
                     native::attach(&v, win, Some(id));
                     let t = &mut w.tabs[i];
                     t.loading = true;
-                    t.waiting = Some((url, 0));
+                    t.waiting = Some(Shown::default());
                     t.web = Some(v);
                 }
                 Err(e) => eprintln!("tab gagal dibuat: {e}"),
@@ -853,23 +943,40 @@ impl Inti {
         self.activate(win, id);
     }
 
-    /// Tanya dulu bila masih ada program yang berjalan di terminal.
-    pub fn ask_busy(&self, win: u32, title: &str, yes: &str, then: impl FnOnce(&mut Inti) + Send + 'static) {
+    /// `then` dijalankan hanya bila pengguna setuju.
+    fn confirm(&self, win: u32, title: &str, text: &str, yes: &str, then: impl FnOnce(&mut Inti) + Send + 'static) {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-        let Some(w) = self.win(win) else { return post(then) };
-        let ask = self.app.dialog().message("Masih ada program yang berjalan di terminal. Program itu akan ikut dihentikan.").title(title).kind(MessageDialogKind::Warning).parent(&w.window);
-        ask.buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Batal".into())).show(move |ok| {
+        let done: Box<dyn FnOnce(bool) + Send> = Box::new(|ok| {
             if ok {
                 post(then);
             }
         });
+        #[cfg(feature = "uji")]
+        let Some(done) = crate::uji::question(title, text, done) else { return };
+        let mut ask = self.app.dialog().message(text).title(title).kind(MessageDialogKind::Warning);
+        // Di Mac Lavora bisa berjalan tanpa jendela.
+        if let Some(w) = self.win(win) {
+            ask = ask.parent(&w.window);
+        }
+        ask.buttons(MessageDialogButtons::OkCancelCustom(yes.into(), "Batal".into())).show(done);
     }
 
     pub fn close(&mut self, win: u32, id: u32) {
-        if self.win(win).and_then(|w| w.tab(id)).is_some_and(|t| terminal::busy(&t.url)) {
-            return self.ask_busy(win, "Tutup terminal ini?", "Tutup", move |l| l.close_now(l.home(win, id), id));
+        let Some(w) = self.win(win) else { return };
+        let Some(t) = w.tab(id) else { return };
+        let busy = terminal::busy(&t.url);
+        // Tab terakhir membawa jendelanya, jadi pertanyaannya harus muncul selagi tabnya masih ada.
+        let text = at_stake(busy, &if w.tabs.len() == 1 { self.ended_by(win) } else { vec![] });
+        if text.is_empty() {
+            return self.close_now(win, id);
         }
-        self.close_now(win, id);
+        self.confirm(win, if busy { "Tutup terminal ini?" } else { "Tutup jendela ini?" }, &text, "Tutup", move |l| {
+            let win = l.home(win, id);
+            if let Some(w) = l.win_mut(win).filter(|w| w.tabs.len() == 1) {
+                w.sure = true;
+            }
+            l.close_now(win, id);
+        });
     }
 
     pub fn close_now(&mut self, win: u32, id: u32) {
@@ -878,9 +985,8 @@ impl Inti {
         let Some(t) = w.tab(id) else { return };
         let saved = (!w.secret && t.worth_saving()).then(|| t.saved());
         terminal::close(&t.url);
-        if let Some(v) = t.web.clone() {
-            w.forget(&v);
-        }
+        self.unload(win, id);
+        let Some(w) = self.win_mut(win) else { return };
         if let Some(saved) = saved {
             w.closed.insert(0, ClosedTab { id: new_id, at: db::now(), saved });
             w.closed.truncate(30);
@@ -1046,14 +1152,8 @@ impl Inti {
         let id = w.active;
         let Some(t) = w.tab_mut(id) else { return };
         t.upgraded = if better.is_some() { host } else { String::new() };
-        t.url = url.into();
-        t.title.clear();
-        t.icon = None;
-        t.problem = None;
-        t.turn += 1;
-        t.loading = true;
         t.assumed_https = assumed_https;
-        t.waiting = Some((url.into(), 0));
+        t.ask_for(url);
         if let (Some(v), Ok(u)) = (&t.web, url.parse()) {
             let _ = v.navigate(u);
         }
@@ -1108,25 +1208,41 @@ impl Inti {
         let id = w.active;
         let Some(t) = w.tab_mut(id) else { return };
         let Some(v) = &t.web else { return };
-        t.turn += 1;
-        if t.problem.take().is_some() {
-            t.waiting = Some((t.url.clone(), 0));
+        if t.problem.is_some() {
             if let Ok(u) = t.url.parse() {
                 let _ = v.navigate(u);
             }
+            t.ask_for(&t.url.clone());
         } else {
             let _ = v.reload();
+            t.turn += 1;
+            t.loading = true;
         }
-        t.loading = true;
         w.layout();
         self.push(win);
     }
 
+    /// Pengguna memastikan bahwa perangkat dengan sertifikat buatan sendiri ini miliknya.
+    pub fn trust(&mut self, win: u32) {
+        let Some(t) = self.win(win).and_then(Win::current) else { return };
+        let (Some(v), Some(p)) = (&t.web, t.problem.as_ref().filter(|p| p.can_trust())) else { return };
+        if let Some(proof) = sertifikat::allow(&p.url) {
+            native::trust(v, &p.url, proof);
+        }
+        self.reload(win);
+    }
+
     pub fn stop(&mut self, win: u32) {
-        if let Some(t) = self.win(win).and_then(Win::current)
+        let Some(w) = self.win_mut(win) else { return };
+        let id = w.active;
+        if let Some(t) = w.tab_mut(id)
             && let Some(v) = &t.web
         {
             native::stop(v);
+            t.turn += 1;
+            t.give_up();
+            w.layout();
+            self.push(win);
         }
     }
 
@@ -1138,7 +1254,10 @@ impl Inti {
             {
                 t.problem = None;
                 t.turn += 1;
-                if if back { t.info.can_back } else { t.info.can_forward } {
+                if let Some(s) = t.behind.take().filter(|_| back) {
+                    t.show(s);
+                    w.layout();
+                } else if if back { t.info.can_back } else { t.info.can_forward } {
                     native::go(v, back);
                 } else {
                     native::trail(v, Box::new(move |trail| post(move |l| l.step_over(win, id, back, trail))));
@@ -1146,6 +1265,19 @@ impl Inti {
             }
         }
         self.push(win);
+    }
+
+    /// Geseran dua jari di papan sentuh, menurut skrip di halamannya.
+    pub fn swiped(&mut self, win: u32, id: u32, back: bool) {
+        let win = self.home(win, id);
+        let Some(v) = self.tab_mut(win, id).and_then(|t| t.web.as_ref()) else { return };
+        let Some(i) = native::info(v) else { return };
+        if !if back { i.can_back } else { i.can_forward } {
+            native::trail(v, Box::new(move |trail| post(move |l| l.step_over(win, id, back, trail))));
+        } else if cfg!(windows) {
+            // Di Mac riwayat webview-nya sendiri sudah ditangani WebKit, lengkap dengan geserannya.
+            native::go(v, back);
+        }
     }
 
     pub fn zoom(&mut self, win: u32, direction: i64) {
@@ -1159,8 +1291,9 @@ impl Inti {
             let size = if direction == 0 { 13 } else { (now + direction).clamp(TERMINAL_MIN.into(), TERMINAL_MAX.into()) };
             return self.update_settings(&json!({ "terminalSize": size }));
         }
-        if t.web.is_none() {
-            return;
+        let Some(v) = &t.web else { return };
+        if direction == 0 {
+            native::unpinch(v);
         }
         t.zoom = match direction {
             0 => 1.0,
@@ -1218,7 +1351,7 @@ impl Inti {
         let same_host = host_of(&t.url) == host_of(url) && t.icon.is_some();
         t.problem = None;
         t.turn += 1;
-        t.waiting = None;
+        (t.waiting, t.behind) = (None, None);
         t.capturing = false;
         t.loading = true;
         if t.url != url {
@@ -1301,12 +1434,13 @@ impl Inti {
         let win = self.home(win, id);
         let Some(t) = self.tab_mut(win, id) else { return };
         let can_try_http = kind == "load" && t.assumed_https && url.starts_with("https:");
-        t.url.clone_from(&url);
+        t.ask_for(&url);
+        // WebView2 punya halaman galat sendiri di riwayatnya; WebKit tetap di halaman yang terakhir terbuka.
+        if let Some(s) = t.waiting.take().filter(|s| cfg!(not(windows)) && kind == "load" && !s.url.is_empty() && s.problem.is_none()) {
+            t.behind = Some(s);
+        }
         t.problem = Some(Problem { kind, cause, detail, url, can_try_http });
         t.loading = false;
-        t.waiting = None;
-        t.icon = None;
-        t.title.clear();
         self.push(win);
     }
 
@@ -1314,20 +1448,11 @@ impl Inti {
     pub fn became_download(&mut self, win: u32, id: u32) {
         let win = self.home(win, id);
         let Some(t) = self.tab_mut(win, id) else { return };
-        t.waiting = None;
-        t.loading = false;
+        t.give_up();
         // Tab yang dibuka hanya untuk mengunduh tidak punya isi.
-        let empty = t.recorded.is_empty();
-        let view = t.web.clone();
-        if empty && self.win(win).is_some_and(|w| w.tabs.len() > 1) {
-            // Menutup webview bisa memutus unduhannya, jadi ia disimpan dulu.
-            if let (Some(path), Some(v)) = (self.fetching.iter().find(|f| f.1 == id).map(|f| f.0.clone()), view) {
-                let _ = v.hide();
-                if let Some(t) = self.tab_mut(win, id) {
-                    t.web = None;
-                }
-                self.limbo.push((path, v));
-            }
+        if t.recorded.is_empty()
+            && self.win(win).is_some_and(|w| w.tabs.len() > 1)
+        {
             self.close(win, id);
         }
         self.push(win);
@@ -1414,20 +1539,11 @@ impl Inti {
         if t.info.can_back {
             t.later.clear();
         }
-        let quiet = t.info.loading == Some(false);
         if let Some(loading) = t.info.loading {
             changed |= t.loading != loading;
             t.loading = loading;
         }
-        if let Some((url, still)) = &mut t.waiting {
-            // Mesin web sudah diam tetapi halamannya tidak pernah mulai tampil: alamat ini gagal dibuka.
-            *still = if quiet { *still + 1 } else { 0 };
-            if *still >= 4 && native::watchdog() {
-                let url = url.clone();
-                t.waiting = None;
-                web::diagnose(win, id, url);
-            }
-        } else if t.info.url != t.url && is_web(&t.info.url) && !t.loading && host_of(&t.info.url) == host_of(&t.url) {
+        if t.waiting.is_none() && t.info.url != t.url && is_web(&t.info.url) && !t.loading && host_of(&t.info.url) == host_of(&t.url) {
             let moved = t.info.url.split('#').next() != t.url.split('#').next();
             t.url.clone_from(&t.info.url);
             changed = true;
@@ -1548,16 +1664,6 @@ impl Inti {
             w.send("sunting", &json!({ "bookmark": b, "isNew": is_new }));
         }
     }
-
-    /// Muat ulang pengamatan beberapa kali dalam sedetik pertama navigasi, supaya kegagalan cepat terlihat.
-    pub fn burst(win: u32, id: u32) {
-        tauri::async_runtime::spawn(async move {
-            for ms in [40, 120, 250, 400] {
-                tokio::time::sleep(Duration::from_millis(ms)).await;
-                post(move |l| l.look(win, id));
-            }
-        });
-    }
 }
 
 impl Win {
@@ -1636,5 +1742,19 @@ pub fn launch(l: &mut Inti, urls: &[String]) {
             ..w.clone()
         });
         l.open_window(false, restore, urls);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pertanyaan_sebelum_menutup() {
+        let d = |name: &str| Download { id: 1, url: String::new(), path: String::new(), name: name.into(), received: 0, state: "progress".into(), started: 0 };
+        assert_eq!(at_stake(false, &[]), "", "tidak ada yang perlu ditanyakan");
+        assert!(at_stake(false, &[d("a.pdf")]).starts_with("\"a.pdf\" belum selesai diunduh."));
+        let both = at_stake(true, &[d("a.pdf"), d("b.zip")]);
+        assert!(both.contains("terminal") && both.contains("2 unduhan") && !both.contains("a.pdf"), "{both}");
     }
 }

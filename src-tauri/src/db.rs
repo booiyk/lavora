@@ -1,5 +1,5 @@
 use crate::suggest::{Candidate, Kind};
-use crate::urls::host_of;
+use crate::urls::{host_of, origin_of, within};
 use rusqlite::{Connection, OptionalExtension, Result, ToSql, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -367,6 +367,29 @@ impl Db {
         self.run("INSERT OR REPLACE INTO zoom(host, level) VALUES (?, ?)", params![host, level]).map(drop)
     }
 
+    // Data satu situs, termasuk subdomainnya
+
+    /// Semua asal (skema, nama, dan porta) milik `site` yang pernah dikunjungi.
+    pub fn origins(&self, site: &str) -> Result<Vec<String>> {
+        let urls = self.all("SELECT url FROM pages WHERE url LIKE '%' || ? || '%'", [site], |r| r.get::<_, String>(0))?;
+        let mut all: Vec<String> = urls.iter().filter(|u| within(&host_of(u), site)).filter_map(|u| origin_of(u)).collect();
+        all.sort();
+        all.dedup();
+        Ok(all)
+    }
+
+    /// Lupakan ukuran halaman dan izinnya.
+    pub fn forget_site(&self, site: &str) -> Result<()> {
+        for (table, key) in [("zoom", "host"), ("permissions", "origin")] {
+            for name in self.all(&format!("SELECT DISTINCT {key} FROM {table}"), [], |r| r.get::<_, String>(0))? {
+                if within(&if key == "host" { name.clone() } else { host_of(&name) }, site) {
+                    self.run(&format!("DELETE FROM {table} WHERE {key} = ?"), [name])?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     // Izin situs. Di Windows WebView2 yang menyimpannya.
 
     #[cfg(not(windows))]
@@ -443,6 +466,29 @@ mod tests {
 
     fn mark(url: &str, title: &str, folder: &str) -> Bookmark {
         Bookmark { id: 0, url: url.into(), title: title.into(), folder: folder.into() }
+    }
+
+    #[test]
+    fn melupakan_satu_situs() {
+        let db = Db::memory();
+        for url in ["https://toko.id/a", "https://toko.id/b", "http://toko.id:8080/", "https://akun.toko.id/", "https://bukantoko.id/"] {
+            db.visit(url, "", 1).unwrap();
+        }
+        let mut all = db.origins("toko.id").unwrap();
+        all.sort();
+        assert_eq!(all, ["http://toko.id:8080", "https://akun.toko.id", "https://toko.id"]);
+
+        for host in ["toko.id", "akun.toko.id", "bukantoko.id"] {
+            db.save_zoom(host, 1.5).unwrap();
+        }
+        #[cfg(not(windows))]
+        for origin in ["https://akun.toko.id", "https://bukantoko.id"] {
+            db.save_permission(&crate::native::Permission { kind: 2, origin: origin.into(), allowed: true }).unwrap();
+        }
+        db.forget_site("toko.id").unwrap();
+        assert_eq!([db.zoom("toko.id"), db.zoom("akun.toko.id"), db.zoom("bukantoko.id")], [1.0, 1.0, 1.5]);
+        #[cfg(not(windows))]
+        assert_eq!(db.permissions().unwrap().iter().map(|p| p.origin.as_str()).collect::<Vec<_>>(), ["https://bukantoko.id"]);
     }
 
     #[cfg(not(windows))]

@@ -141,6 +141,16 @@ pub fn host_of(url: &str) -> String {
     Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()
 }
 
+/// Skema, nama, dan porta, seperti `location.origin` di halaman.
+pub fn origin_of(url: &str) -> Option<String> {
+    Url::parse(url).ok().map(|u| u.origin().ascii_serialization())
+}
+
+/// Apakah `host` adalah `site` itu sendiri atau subdomainnya.
+pub fn within(host: &str, site: &str) -> bool {
+    !site.is_empty() && host.strip_suffix(site).is_some_and(|sub| sub.is_empty() || sub.ends_with('.'))
+}
+
 /// Nama situs yang mudah dibaca: "mail.google.com" menjadi "Google", "www.tokopedia.co.id" menjadi "Tokopedia".
 pub fn brand(host: &str) -> String {
     if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
@@ -188,6 +198,13 @@ mod tests {
         for (host, name) in [("mail.google.com", "Google"), ("www.tokopedia.co.id", "Tokopedia"), ("detik.com", "Detik"), ("localhost", "Localhost"), ("127.0.0.1", "127.0.0.1")] {
             assert_eq!(brand(host), name);
         }
+    }
+
+    #[test]
+    fn dalam_satu_situs() {
+        assert!(within("mail.google.com", "google.com") && within("google.com", "google.com"));
+        assert!(!within("bukangoogle.com", "google.com") && !within("google.com", "mail.google.com"));
+        assert!(!within("", "") && !within("a.id", ""));
     }
 
     fn go(s: &str) -> String {

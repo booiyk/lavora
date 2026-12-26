@@ -3,8 +3,10 @@ use super::{Info, Options, Progress, Reply, Shot, Steer, Trail, ask};
 use crate::blokir;
 use crate::inti::post;
 use crate::keys::{self, Mods};
-use crate::{commands, sandi, tanya, terminal, web};
+use crate::urls::{host_of, within};
+use crate::{commands, sandi, sertifikat, tanya, terminal, web};
 use gtk::gdk::ModifierType;
+use gtk::gio::TlsCertificate;
 use gtk::glib::Propagation;
 use gtk::prelude::*;
 use tauri::{AppHandle, Webview, Window};
@@ -13,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use webkit2gtk::{
     BackForwardListExt, BackForwardListItemExt, Download, DownloadExt, GeolocationPermissionRequest, MediaCaptureState, NetworkError, PermissionRequestExt, PolicyError, SettingsExt, SnapshotOptions, SnapshotRegion, URIResponseExt, UserContentInjectedFrames, UserContentManagerExt,
     UserMediaPermissionRequest, UserMediaPermissionRequestExt, UserScript, UserScriptInjectionTime,
-    WebContextExt, WebView, WebViewExt, ffi,
+    WebContextExt, WebView, WebViewExt, WebsiteData, WebsiteDataManager, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebsiteDataTypes, ffi,
 };
 
 type Filter = *mut ffi::WebKitUserContentFilter;
@@ -36,10 +38,6 @@ pub fn identity(view: &Webview) -> Option<String> {
 }
 
 /// Mac tidak mengabarkan kegagalan. Uji bisa meniru keadaan itu di Linux.
-pub fn watchdog() -> bool {
-    cfg!(feature = "uji") && std::env::var_os("LAVORA_PENJAGA").is_some()
-}
-
 pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
     ask(view, |v| watch_downloads(&v.inner()));
     let Some(tab) = tab else { return };
@@ -52,24 +50,21 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
         }
         if let Some(s) = WebViewExt::settings(&v) {
             s.set_enable_page_cache(false);
+            s.set_enable_back_forward_navigation_gestures(true);
         }
-        if watchdog() {
-            // Tanpa halaman galat bawaan, persis seperti WKWebView.
-            v.connect_load_failed(|_, _, _, _| true);
-        } else {
-            v.connect_load_failed(move |_, _, url, e| {
-                // Bukan galat jaringan berarti navigasi dialihkan, misalnya menjadi unduhan.
-                if !e.matches(PolicyError::FrameLoadInterruptedByPolicyChange) && !e.matches(NetworkError::Cancelled) && !e.is::<webkit2gtk::PluginError>() {
-                    web::diagnose(win, tab, url.to_string());
-                }
-                true
-            });
-            v.connect_load_failed_with_tls_errors(move |_, url, _, _| {
-                let url = url.to_string();
-                post(move |l| l.failed(win, tab, "load", "sertifikat", "SERTIFIKAT_TIDAK_SAH".into(), url));
-                true
-            });
-        }
+        v.connect_load_failed(move |_, _, url, e| {
+            // Bukan galat jaringan berarti navigasi dialihkan, misalnya menjadi unduhan.
+            if !e.matches(PolicyError::FrameLoadInterruptedByPolicyChange) && !e.matches(NetworkError::Cancelled) && !e.is::<webkit2gtk::PluginError>() {
+                web::diagnose(win, tab, url.to_string());
+            }
+            true
+        });
+        v.connect_load_failed_with_tls_errors(move |_, url, cert, _| {
+            let url = url.to_string();
+            sertifikat::check(&url, || cert.certificate_pem().map(|p| p.as_bytes().to_vec()));
+            post(move |l| l.failed(win, tab, "load", "sertifikat", "SERTIFIKAT_TIDAK_SAH".into(), url));
+            true
+        });
         v.connect_web_process_terminated(move |v, reason| {
             let (url, reason) = (v.uri().unwrap_or_default().to_string(), format!("{reason:?}"));
             post(move |l| l.failed(win, tab, "crash", "henti", reason, url));
@@ -86,6 +81,15 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             post(move |l| l.theatre(win, tab, false));
             false
         });
+    });
+}
+
+pub fn trust(view: &Webview, url: &str, proof: Vec<u8>) {
+    let host = host_of(url);
+    ask(view, move |v| {
+        if let (Some(c), Ok(cert)) = (v.inner().web_context(), TlsCertificate::from_pem(&String::from_utf8_lossy(&proof))) {
+            c.allow_tls_certificate_for_host(&cert, &host);
+        }
     });
 }
 
@@ -302,6 +306,31 @@ pub fn run_apart(view: &Webview, js: String) {
     });
 }
 
+/// Nama situs yang menaungi sebuah halaman menurut WebKit, misalnya google.com untuk mail.google.com.
+pub fn site_of(view: &Webview, url: &str, done: Reply<String>) {
+    let host = host_of(url);
+    site_data(view, move |_, all| {
+        let names = all.iter().filter_map(WebsiteData::name).map(String::from).filter(|n| within(&host, n));
+        done(names.max_by_key(String::len).unwrap_or(host.clone()));
+    });
+}
+
+pub fn forget_site(view: &Webview, site: &str, _origins: Vec<String>, done: Reply<()>) {
+    let site = site.to_string();
+    site_data(view, move |m, all| {
+        let ours: Vec<&WebsiteData> = all.iter().filter(|d| d.name().is_some_and(|n| within(&n, &site))).collect();
+        m.remove(WebsiteDataTypes::ALL, &ours, gtk::gio::Cancellable::NONE, move |_| done(()));
+    });
+}
+
+fn site_data(view: &Webview, then: impl FnOnce(&WebsiteDataManager, Vec<WebsiteData>) + Send + 'static) {
+    ask(view, move |v| {
+        let Some(m) = v.inner().website_data_manager() else { return };
+        let data = m.clone();
+        m.fetch(WebsiteDataTypes::ALL, gtk::gio::Cancellable::NONE, move |all| then(&data, all.unwrap_or_default()));
+    });
+}
+
 pub fn vault_key() -> Result<[u8; 32], String> {
     if OWN_PASSWORDS { Ok([7; 32]) } else { Err("hanya tersedia di Mac".into()) }
 }
@@ -337,4 +366,16 @@ fn watch_permissions(v: &WebView, tab: u32) {
         tanya::permission(tab, origin, kinds, Box::new(move |yes| if yes { r.allow() } else { r.deny() }));
         true
     });
+}
+
+/// Gerakan jari yang diizinkan. WebKitGTK selalu menerima cubitan, jadi yang dilaporkan hanya geser untuk kembali.
+#[cfg(feature = "uji")]
+pub fn gestures(view: &Webview) -> Vec<bool> {
+    ask(view, |v| WebViewExt::settings(&v.inner()).map(|s| s.enables_back_forward_navigation_gestures())).flatten().into_iter().collect()
+}
+
+/// Layar maya tidak punya papan sentuh.
+#[cfg(feature = "uji")]
+pub fn gesture(_view: &Webview, _kind: &str) -> bool {
+    false
 }

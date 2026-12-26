@@ -231,12 +231,25 @@ function siteInfo(): void {
   if (!t || !isWeb(t.url)) return
   const text = {
     secure: 'Sambungan terenkripsi. Orang lain di jaringan yang sama tidak bisa membaca isi halaman ini.',
+    unverified: 'Sambungan terenkripsi, tetapi sertifikatnya buatan sendiri, jadi pemiliknya tidak bisa dipastikan. Izin yang tadi Anda beri berlaku sampai Lavora ditutup.',
     insecure: 'Sambungan tidak terenkripsi. Jangan masukkan kata sandi atau nomor kartu di sini.',
     internal: 'Alamat di komputer atau jaringan Anda sendiri.', error: 'Halaman ini tidak berhasil dibuka.'
   }[s.security]
   openPanel('situs', '', h('h2', {}, hostOf(t.url)), h('p', {}, text),
     s.settings.blockAds ? blocker(hostOf(t.url).replace(/^www\./, '')) : null,
-    h('p', {}, 'Izin kamera, mikrofon, dan lokasi ditanyakan langsung saat situs memintanya. Cabut izin di Pengaturan.'))
+    h('p', {}, 'Izin kamera, mikrofon, dan lokasi ditanyakan langsung saat situs memintanya. Cabut izin di Pengaturan.'),
+    s.private ? null : h('div', { cls: 'deret' }, h('button', { cls: 'tombol', type: 'button', onclick: () => void forgetSite() }, 'Hapus data situs ini')))
+}
+
+/** Yang dihapus bisa lebih luas dari alamat yang terbuka, jadi namanya ditanyakan dulu ke mesin web. */
+async function forgetSite(): Promise<void> {
+  const name = await call<string | null>('site-name')
+  if (!name || panelName !== 'situs') return
+  const no = h('button', { cls: 'tombol', type: 'button', onclick: () => closePanel(true) }, 'Batal')
+  openPanel('situs', '', h('h2', {}, `Hapus data ${name}?`),
+    h('p', {}, `Cookie dan semua yang disimpan ${name} di komputer ini dihapus, jadi Anda keluar dari akun di sana. Izinnya akan ditanyakan lagi. Riwayat, penanda, dan kata sandi tetap ada.`),
+    h('div', { cls: 'deret' }, h('button', { cls: 'tombol bahaya', type: 'button', onclick: () => { closePanel(true); void call('site-forget', name) } }, 'Hapus'), no))
+  no.focus({ focusVisible: false } as FocusOptions)
 }
 
 function blocker(host: string): HTMLElement {
@@ -685,9 +698,20 @@ function drawProblem(): void {
   const again = h('button', { cls: 'tombol utama', type: 'button', onclick: () => call('reload') }, p.kind === 'crash' ? 'Muat ulang' : 'Coba lagi')
   box.replaceChildren(h('div', {}, icon(symbol, 44), h('h1', {}, title), h('p', {}, text), h('p', {}, prettyUrl(p.url)),
     h('div', { cls: 'deret' }, again,
-      p.canTryHttp ? h('button', { cls: 'tombol', type: 'button', onclick: () => call('insecure', p.url.replace(/^https:/, 'http:')) }, 'Coba tanpa enkripsi (http)') : null),
+      p.canTryHttp ? h('button', { cls: 'tombol', type: 'button', onclick: () => call('insecure', p.url.replace(/^https:/, 'http:')) }, 'Coba tanpa enkripsi (http)') : null,
+      p.canTrust ? h('button', { cls: 'tombol', type: 'button', onclick: () => askTrust(p) }, 'Tetap buka…') : null),
     h('small', {}, p.detail)))
   if (document.activeElement === document.body) again.focus({ focusVisible: false } as FocusOptions)
+}
+
+/** Izinnya diminta di langkah kedua, supaya peringatannya sempat terbaca. */
+function askTrust(p: TabProblem): void {
+  const no = h('button', { cls: 'tombol', type: 'button', onclick: () => { problemKey = ''; drawProblem() } }, 'Batal')
+  $('#masalah').replaceChildren(h('div', {}, icon('warn', 44), h('h1', {}, `Tetap buka ${hostOf(p.url)}?`),
+    h('p', {}, 'Lanjutkan hanya bila ini perangkat Anda sendiri, misalnya router atau NAS. Perangkat seperti itu memakai sertifikat buatan sendiri, jadi Lavora tidak bisa memastikan siapa yang menjawab.'),
+    h('p', {}, 'Izin ini hanya untuk sertifikat yang sekarang, sampai Lavora ditutup.'),
+    h('div', { cls: 'deret' }, h('button', { cls: 'tombol bahaya', type: 'button', onclick: () => call('trust') }, 'Tetap buka'), no)))
+  no.focus({ focusVisible: false } as FocusOptions)
 }
 
 // Lebar bilah
@@ -765,7 +789,7 @@ function render(): void {
   reload.disabled = !!t?.page
   badge.replaceChildren(...(s.private ? [icon('private', 16), 'Jendela privat'] : s.profile ? [icon('orang', 15), s.profile] : []))
 
-  const symbol = { secure: 'lock', insecure: 'warn', error: 'warn', internal: 'search' }[s.security]
+  const symbol = { secure: 'lock', unverified: 'warn', insecure: 'warn', error: 'warn', internal: 'search' }[s.security]
   if (lock.dataset['isi'] !== symbol) { lock.dataset['isi'] = symbol; lock.replaceChildren(icon(symbol, 16)) }
   lock.classList.toggle('tidak-aman', symbol === 'warn')
   lock.disabled = !t || !isWeb(t.url)

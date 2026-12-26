@@ -3,8 +3,8 @@ use crate::blokir;
 use crate::commands;
 use crate::inti::post;
 use crate::keys::{self, Mods};
-use crate::urls::{host_of, is_web};
-use crate::web;
+use crate::urls::{host_of, is_web, within};
+use crate::{sertifikat, web};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use tauri::webview::PlatformWebview;
@@ -14,7 +14,7 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, ContentLoadingEventHandler, NavigationCompletedEventHandler,
     NavigationStartingEventHandler, ProcessFailedEventHandler, take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DownloadStartingEventHandler,
     GetNonDefaultPermissionSettingsCompletedHandler, PermissionRequestedEventHandler, SetPermissionStateCompletedHandler, TrySuspendCompletedHandler,
-    WebResourceRequestedEventHandler, FocusChangedEventHandler,
+    WebResourceRequestedEventHandler, FocusChangedEventHandler, GetCookiesCompletedHandler, ServerCertificateErrorDetectedEventHandler,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -42,10 +42,6 @@ pub fn identity(view: &Webview) -> Option<String> {
             Some(take_pwstr(text))
         }
     })?
-}
-
-pub fn watchdog() -> bool {
-    false
 }
 
 fn core(v: &PlatformWebview) -> Result<ICoreWebView2> {
@@ -99,6 +95,10 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             }
             apply_options(&core)?;
             let Some(tab) = tab else { return Ok(()) };
+            if let Ok(s) = core.Settings()?.cast::<ICoreWebView2Settings6>() {
+                s.SetIsSwipeNavigationEnabled(true)?;
+                s.SetIsPinchZoomEnabled(true)?;
+            }
             v.controller().add_GotFocus(
                 &FocusChangedEventHandler::create(Box::new(move |_, _| {
                     #[cfg(feature = "uji")]
@@ -181,6 +181,36 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
                 })),
                 &mut token,
             )?;
+            if let Ok(core) = core.cast::<ICoreWebView2_14>() {
+                core.add_ServerCertificateErrorDetected(
+                    &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+                        let Some(args) = args else { return Ok(()) };
+                        let mut text = PWSTR::null();
+                        args.RequestUri(&mut text)?;
+                        let url = take_pwstr(text);
+                        let known = sertifikat::check(&url, || {
+                            args.ServerCertificate().ok()?.ToPemEncoding(&mut text).ok()?;
+                            Some(take_pwstr(text).into_bytes())
+                        });
+                        #[cfg(feature = "uji")]
+                        {
+                            let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                            args.ErrorStatus(&mut status)?;
+                            eprintln!("muat tab {tab}: sertifikat {url} galat {} dikenal {known}", status.0);
+                        }
+                        if known {
+                            return args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW);
+                        }
+                        // Menurut dokumentasinya halaman bisa sudah tercatat gagal sebelum sertifikatnya terlihat di sini.
+                        post(move |l| {
+                            let win = l.home(win, tab);
+                            l.push(win);
+                        });
+                        Ok(())
+                    })),
+                    &mut token,
+                )?;
+            }
             core.add_ContainsFullScreenElementChanged(
                 &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |core, _| {
                     if let Some(core) = core {
@@ -301,6 +331,11 @@ pub fn stop(view: &Webview) {
 pub fn set_muted(view: &Webview, muted: bool) {
     // SAFETY: panggilan COM pada objek hidup.
     ask(view, move |v| core(&v).and_then(|c| c.cast::<ICoreWebView2_8>()).and_then(|c| unsafe { c.SetIsMuted(muted) }).is_ok());
+}
+
+/// Kembalikan halaman yang diperbesar dengan cubitan.
+pub fn unpinch(view: &Webview) {
+    ask(view, |v| core(&v).map(|c| devtools(&c, "Emulation.setPageScaleFactor", &serde_json::json!({ "pageScaleFactor": 1 }), |_| {})).is_ok());
 }
 
 pub fn watch_window(_window: &Window, _win: u32) {}
@@ -607,6 +642,88 @@ pub fn steer(_url: &str, path: &str, how: Steer) -> bool {
     .is_some()
 }
 
+/// WebView2 memutus unduhan yang webview asalnya ditutup. Webview itu dikosongkan, lalu disimpan sampai unduhannya selesai.
+pub fn hold(view: &Webview) -> bool {
+    let _ = view.hide();
+    ask(view, |v| {
+        let Ok(c) = core(&v) else { return };
+        let page = c.clone();
+        // Tanpa skrip, halaman yang sudah ditutup pengguna tidak bisa lagi bertanya "tinggalkan situs ini?".
+        devtools(&c, "Emulation.setScriptExecutionDisabled", &serde_json::json!({ "value": true }), move |_| {
+            // SAFETY: panggilan COM pada objek hidup.
+            let _ = unsafe { page.Navigate(w!("about:blank")) };
+        });
+    })
+    .is_some()
+}
+
+/// Semua cookie yang terkirim ke `url`, atau seluruhnya bila kosong. Tiap cookie datang bersama nama domainnya.
+fn cookies(core: &ICoreWebView2, url: &str, then: impl FnOnce(&ICoreWebView2CookieManager, Vec<(String, ICoreWebView2Cookie)>) + 'static) -> Result<()> {
+    // SAFETY: panggilan COM pada objek hidup; `take_pwstr` membebaskan teks yang dialokasikan WebView2.
+    unsafe {
+        let jar = core.cast::<ICoreWebView2_2>()?.CookieManager()?;
+        let same = jar.clone();
+        let handler = GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+            let (mut all, mut n) = (vec![], 0);
+            if let Some(list) = list {
+                list.Count(&mut n)?;
+                for i in 0..n {
+                    let (cookie, mut domain) = (list.GetValueAtIndex(i)?, PWSTR::null());
+                    cookie.Domain(&mut domain)?;
+                    all.push((take_pwstr(domain).trim_start_matches('.').to_string(), cookie));
+                }
+            }
+            then(&same, all);
+            Ok(())
+        }));
+        jar.GetCookies(&HSTRING::from(url), &handler)
+    }
+}
+
+/// Nama situs yang menaungi sebuah halaman. WebView2 tidak menyebutkannya, tetapi cookie dengan domain terluas menunjukkannya:
+/// Chromium menolak cookie yang domainnya milik umum, seperti co.id.
+pub fn site_of(view: &Webview, url: &str, done: Reply<String>) {
+    let (url, host) = (url.to_string(), host_of(url));
+    ask(view, move |v| {
+        core(&v).and_then(|c| {
+            cookies(&c, &url, move |_, all| {
+                let names = all.into_iter().map(|c| c.0).filter(|d| within(&host, d));
+                done(names.min_by_key(String::len).unwrap_or(host.clone()));
+            })
+        })
+    });
+}
+
+/// Cookie dihapus menurut domainnya, sedangkan data lain hanya bisa dihapus per asal.
+pub fn forget_site(view: &Webview, site: &str, mut origins: Vec<String>, done: Reply<()>) {
+    let site = site.to_string();
+    ask(view, move |v| {
+        let Ok(c) = core(&v) else { return done(()) };
+        let page = c.clone();
+        let _ = cookies(&c, "", move |jar, all| {
+            for (domain, cookie) in all.into_iter().filter(|c| within(&c.0, &site)) {
+                // SAFETY: panggilan COM pada objek hidup.
+                let _ = unsafe { jar.DeleteCookie(&cookie) };
+                origins.extend([format!("https://{domain}"), format!("http://{domain}")]);
+            }
+            origins.sort();
+            origins.dedup();
+            let left = Rc::new((Cell::new(origins.len()), Cell::new(Some(done))));
+            for origin in &origins {
+                let left = left.clone();
+                devtools(&page, "Storage.clearDataForOrigin", &serde_json::json!({ "origin": origin, "storageTypes": "all" }), move |_| {
+                    left.0.set(left.0.get() - 1);
+                    if left.0.get() == 0
+                        && let Some(done) = left.1.take()
+                    {
+                        done(());
+                    }
+                });
+            }
+        });
+    });
+}
+
 /// WebView2 menyimpan kata sandi sendiri.
 pub const OWN_PASSWORDS: bool = false;
 
@@ -653,4 +770,32 @@ pub fn forget_permission(view: &Webview, kind: i32, origin: &str, done: Reply<()
         // SAFETY: panggilan COM pada objek hidup.
         unsafe { profile(&v)?.SetPermissionState(COREWEBVIEW2_PERMISSION_KIND(kind), &origin, COREWEBVIEW2_PERMISSION_STATE_DEFAULT, &handler) }
     });
+}
+
+/// Gerakan jari yang diizinkan: geser untuk kembali atau maju, dan cubit.
+#[cfg(feature = "uji")]
+pub fn gestures(view: &Webview) -> Vec<bool> {
+    ask(view, |v| -> Result<Vec<bool>> {
+        // SAFETY: pembacaan properti COM pada objek hidup.
+        unsafe {
+            let s = core(&v)?.Settings()?;
+            let (swipe, pinch) = (s.cast::<ICoreWebView2Settings6>()?, s.cast::<ICoreWebView2Settings5>()?);
+            Ok(vec![flag(|b| swipe.IsSwipeNavigationEnabled(b)), flag(|b| pinch.IsPinchZoomEnabled(b))])
+        }
+    })
+    .and_then(Result::ok)
+    .unwrap_or_default()
+}
+
+/// Jari buatan melewati jalan yang sama dengan jari sungguhan di papan sentuh.
+#[cfg(feature = "uji")]
+pub fn gesture(view: &Webview, kind: &str) -> bool {
+    use serde_json::json;
+    let (method, args) = match kind {
+        "cubit" => ("Input.synthesizePinchGesture", json!({ "x": 300, "y": 300, "scaleFactor": 2, "gestureSourceType": "mouse" })),
+        // Papan sentuh mengirim geseran mendatar sebagai roda. Roda tiruan ini mengaku sebagai roda tetikus.
+        "geser" => ("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": 300, "y": 300, "deltaX": -450, "deltaY": 0 })),
+        _ => return false,
+    };
+    ask(view, move |v| core(&v).map(|c| devtools(&c, method, &args, move |r| eprintln!("{method}: {r}"))).is_ok()).unwrap_or(false)
 }
