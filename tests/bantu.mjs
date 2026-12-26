@@ -39,11 +39,15 @@ export async function site(routes) {
     res.end(r ?? '')
   })
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+  // Bila Lavora gagal dibuka, situs ini tidak boleh menahan proses uji sampai batas waktu.
+  server.unref()
   const url = `http://127.0.0.1:${server.address().port}`
   return { url, close: () => { server.closeAllConnections(); server.close() } }
 }
 
 export class Lavora {
+  asked = []
+
   static async start({ home, settings = { onboarded: true }, args = [], env = {}, size = '1280x820', wm = true, files = {} } = {}) {
     const l = new Lavora()
     l.home = home ?? mkdtempSync(join(tmpdir(), 'lavora-uji-'))
@@ -60,7 +64,7 @@ export class Lavora {
     if (linux) await until('layar maya', () => { execFileSync('xdotool', ['getdisplaygeometry'], { env: { ...process.env, DISPLAY: l.display }, stdio: 'ignore' }); return true })
     if (linux && wm) l.wm = spawn('openbox', ['--sm-disable'], { env: { ...process.env, DISPLAY: l.display, HOME: l.home }, stdio: 'ignore' })
     l.env = {
-      ...withoutProxy, HOME: l.home, DISPLAY: l.display, LAVORA_UJI_PORT: String(l.port), LAVORA_UJI_DATA: data, TZ: 'Asia/Jakarta', LIBGL_ALWAYS_SOFTWARE: '1',
+      ...withoutProxy, HOME: l.home, DISPLAY: l.display, LAVORA_UJI_PORT: String(l.port), LAVORA_UJI_DATA: data, TZ: 'Asia/Jakarta', LIBGL_ALWAYS_SOFTWARE: '1', RUST_BACKTRACE: '1',
       XDG_DATA_HOME: join(l.home, 'data'), XDG_CACHE_HOME: join(l.home, 'cache'), XDG_CONFIG_HOME: join(l.home, 'config'),
       XDG_DOWNLOAD_DIR: join(l.home, 'Downloads'), NO_AT_BRIDGE: '1', ...env
     }
@@ -84,7 +88,11 @@ export class Lavora {
       ? spawn('dbus-run-session', ['--', 'sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; exec "$@"', bus, BIN, ...args], { env: this.env, stdio, detached: true })
       : spawn(BIN, args, { env: this.env, stdio })
     for (const s of [this.p.stdout, this.p.stderr]) s.on('data', (d) => (this.log += d))
-    this.exited = new Promise((ok) => this.p.on('exit', ok))
+    this.exited = new Promise((ok) => this.p.on('exit', (code, signal) => {
+      // Kode kerusakan di Windows baru terbaca dalam heksadesimal, misalnya c0000005.
+      this.log += `\n[Lavora berhenti: kode ${code} (${((code ?? 0) >>> 0).toString(16)}), sinyal ${signal}; permintaan terakhir: ${this.asked.slice(-3).join(' ')}]\n`
+      ok()
+    }))
     await until('soket uji', () => this.#open(), linux ? 20_000 : 60_000)
     await until('bilah sisi', async () => (await this.shell('document.querySelectorAll("[role=tab]").length')) > 0, linux ? 20_000 : 60_000)
   }
@@ -96,7 +104,8 @@ export class Lavora {
       c.on('connect', () => {
         this.c = c
         this.waiting = []
-        createInterface({ input: c }).on('line', (line) => this.waiting.shift()?.(JSON.parse(line)))
+        // Galat soket juga muncul di sini; penutupannya sudah ditangani di bawah.
+        createInterface({ input: c }).on('error', () => {}).on('line', (line) => this.waiting.shift()?.(JSON.parse(line)))
         c.on('close', () => this.waiting.splice(0).forEach((f) => f({ error: 'soket tertutup' })))
         ok(true)
       })
@@ -104,7 +113,14 @@ export class Lavora {
   }
 
   async ask(q) {
-    const r = await new Promise((ok) => { this.waiting.push(ok); this.c.write(JSON.stringify(q) + '\n') })
+    if (this.c.destroyed) {
+      // Beri waktu agar sebab berhentinya sempat tercatat.
+      await Promise.race([this.exited, sleep(2000, null, { ref: false })])
+      throw new Error('soket tertutup')
+    }
+    const line = JSON.stringify(q)
+    this.asked.push(line.slice(0, 200))
+    const r = await new Promise((ok) => { this.waiting.push(ok); this.c.write(line + '\n') })
     if ('error' in r) throw new Error(r.error)
     return r.ok
   }

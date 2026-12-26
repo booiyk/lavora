@@ -32,6 +32,14 @@ jobs:
       - run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
       - name: Uji nyala
         run: node --test tests/nyala.test.mjs
+      - name: Catatan kerusakan
+        if: failure() && runner.os == 'Windows'
+        run: |
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 40 -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'lavora' } | Format-List TimeCreated, ProviderName, Message
+      - name: Catatan kerusakan
+        if: failure() && runner.os == 'macOS'
+        run: |
+          for f in ~/Library/Logs/DiagnosticReports/lavora*.ips; do [ -e "$f" ] || continue; echo "== $f"; head -c 14000 "$f"; done
       # Uji lengkap memakai tetikus dan papan ketik buatan, yang hanya tersedia di layar maya Linux.
       - if: runner.os == 'Linux'
         # Tiap uji menjalankan peramban sungguhan, jadi jumlah yang serentak dibatasi menurut kemampuan mesinnya.
