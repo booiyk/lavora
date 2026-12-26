@@ -74,6 +74,35 @@ fn answer(l: &mut Inti, q: &Value, tx: Sender<Value>) {
             Some(v) => json!({ "ok": native::gesture(v, text) }),
             None => json!({ "error": "tidak ada situs" }),
         },
+        // Situs yang sudah diizinkan menampilkan notifikasi, tanpa melewati pertanyaannya.
+        #[cfg(not(windows))]
+        "notice-allow" => {
+            let _ = l.db.save_permission(&native::Permission { kind: crate::tanya::NOTICE, origin: text.into(), allowed: true });
+            l.spread_notices();
+            json!({ "ok": true })
+        }
+        #[cfg(windows)]
+        "notice-allow" => {
+            if let Some(w) = l.win(win) {
+                native::allow_permission(&w.shell, 4, text, Box::new(move |()| drop(tx.send(json!({ "ok": true })))));
+            }
+            return;
+        }
+        #[cfg(not(windows))]
+        "notices" => {
+            native::notices(Box::new(move |all| drop(tx.send(json!({ "ok": all })))));
+            return;
+        }
+        #[cfg(not(windows))]
+        "notice-click" => {
+            let title = text.to_string();
+            native::notices(Box::new(move |all| {
+                let key = all.into_iter().find(|n| n.title == title).map(|n| n.key);
+                key.iter().for_each(|k| crate::notifikasi::clicked(k));
+                let _ = tx.send(json!({ "ok": key.is_some() }));
+            }));
+            return;
+        }
         "command" => {
             commands::run(l, win, text);
             json!({ "ok": true })

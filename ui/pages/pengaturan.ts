@@ -114,7 +114,7 @@ async function draw(): Promise<void> {
     h('h2', {}, 'Pintasan papan ketik'), shortcuts,
     ...profiles(people, () => void draw()),
     h('h2', {}, 'Memori dan kecepatan'),
-    item('Tidurkan tab yang ditinggalkan', 'Tab tidur tidak memakai memori. Saat dibuka lagi, halamannya dimuat ulang di posisi terakhir. Tab yang bersuara atau berisi tulisan yang belum dikirim tidak ditidurkan.',
+    item('Tidurkan tab yang ditinggalkan', 'Tab tidur tidak memakai memori. Saat dibuka lagi, halamannya dimuat ulang di posisi terakhir. Tab yang bersuara, berisi tulisan yang belum dikirim, atau boleh menampilkan notifikasi tidak ditidurkan.',
       pick(s, 'memory', [['otomatis', 'Otomatis'], ['hemat', 'Sehemat mungkin'], ['mati', 'Jangan tidurkan']])),
     item(use.tabs ? `${use.live} dari ${use.tabs} tab situs sedang aktif` : 'Belum ada situs yang terbuka', null,
       h('button', { cls: 'tombol', type: 'button', id: 'tidurkan', disabled: use.live < 1, onclick: async () => { await call('rest-all'); setTimeout(draw, 700) } }, 'Tidurkan sekarang')),

@@ -434,6 +434,9 @@ pub struct Inti {
     pub private_permissions: Vec<native::Permission>,
     #[cfg(not(windows))]
     pub questions: Vec<crate::tanya::Question>,
+    /// Notifikasi situs yang terakhir ditampilkan.
+    #[cfg(not(windows))]
+    pub notices: Vec<crate::notifikasi::Sent>,
     /// Unduhan yang berjalan dan tab asalnya, supaya tab itu tidak ditidurkan.
     pub fetching: Vec<(String, u32)>,
     /// Webview dari tab yang sudah ditutup tetapi unduhannya belum selesai, dengan nomor tabnya.
@@ -452,6 +455,8 @@ impl Inti {
             private_permissions: vec![],
             #[cfg(not(windows))]
             questions: vec![],
+            #[cfg(not(windows))]
+            notices: vec![],
             fetching: vec![], limbo: vec![], after: vec![], next: 1, ticks: 0,
         }
     }
@@ -834,7 +839,12 @@ impl Inti {
 
     /// Siapkan webview untuk tab yang belum punya.
     pub fn wake(&mut self, win: u32, id: u32) {
-        let color = self.background(self.win(win).is_some_and(|w| w.secret));
+        let secret = self.win(win).is_some_and(|w| w.secret);
+        let color = self.background(secret);
+        #[cfg(windows)]
+        let mut scripts = vec![];
+        #[cfg(not(windows))]
+        let mut scripts = self.notice_scripts(secret);
         let saved_zoom = self.win(win).and_then(|w| w.tab(id)).map(|t| self.db.zoom(&host_of(&t.url)));
         let spelling = self.settings.value.spellcheck;
         let shell = self.settings.value.terminal_shell.clone();
@@ -872,7 +882,8 @@ impl Inti {
             let rest = w.tabs[i].rest.take().and_then(|r| r.script());
             #[cfg(feature = "uji")]
             eprintln!("bangun tab {id}: {}", if rest.is_some() { "dengan keadaan lama" } else { "dari awal" });
-            match web::site(&w.window, win, &w.tabs[i], w.secret, rest, spelling) {
+            scripts.extend(rest);
+            match web::site(&w.window, win, &w.tabs[i], w.secret, scripts, spelling) {
                 Ok(v) => {
                     native::attach(&v, win, Some(id));
                     let t = &mut w.tabs[i];

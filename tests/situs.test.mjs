@@ -1,4 +1,4 @@
-// Fitur beta.9: laporan masalah, gerakan jari, data satu situs, sertifikat buatan sendiri, dan pemberitahuan.
+// Fitur beta.9: laporan masalah, gerakan jari, data satu situs, sertifikat buatan sendiri, dan notifikasi.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -7,7 +7,7 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { promisify } from 'node:util'
+import { isDeepStrictEqual, promisify } from 'node:util'
 import { certificate, site, sleep, until, use } from './bantu.mjs'
 
 const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
@@ -20,13 +20,30 @@ const LOGIN = page('Masuk', `<script>
 </script>`)
 // Roda tiruan Chromium selalu bergerak per 120 seperti tetikus; langkah papan sentuh sebesar geserannya.
 const SMOOTH = 'Object.defineProperty(WheelEvent.prototype, "wheelDeltaX", { get() { return -this.deltaX } })'
+// Banyak situs menyibukkan peramban sebentar saat mulai tampil, dan geserannya baru sampai sesudah itu.
+const SLOW = 'if (location.search) { const end = performance.now() + 400; while (performance.now() < end); }'
+// Seperti situs percakapan: izinnya dibaca secepat mungkin, dan jamnya terus berjalan di latar.
+const CHAT = page('Obrolan', `<script>
+  const early = Notification.permission
+  addEventListener('load', () => Notification.requestPermission().then((now) => { document.title = early + ' lalu ' + now }))
+  const tanya = () => Notification.requestPermission().then((now) => { document.title = 'dijawab ' + now })
+  const kabar = (title, options) => {
+    const n = new Notification(title, options)
+    for (const what of ['show', 'click', 'error']) n['on' + what] = () => { document.title = title + ' ' + what }
+    n.onclose = () => { document.title += ' close' }
+    return n
+  }
+  const berdetak = () => setInterval(() => { document.title = 'detik ' + Math.round(performance.now()) }, 200)
+</script>`)
 let web
 before(async () => {
   web = await site({
     '/': page('Beranda'),
     '/satu': page('Satu'),
-    ...Object.fromEntries(['Dua', 'Tiga', 'Empat'].map((name) => ['/' + name.toLowerCase(), page(name, `<script>${SMOOTH}</script>`)])),
+    ...Object.fromEntries(['Dua', 'Tiga', 'Empat'].map((name) => ['/' + name.toLowerCase(), page(name, `<script>${SMOOTH}; ${SLOW}</script>`)])),
     '/masuk': LOGIN,
+    '/obrolan': CHAT,
+    '/pekerja.js': (_q, res) => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('') },
     '/lebar': page('Lebar', '<div id=kotak style="overflow-x:auto;width:600px;height:500px"><div style="width:3000px;height:400px">isi</div></div>')
   })
 })
@@ -74,6 +91,17 @@ const file = (name) => (_q, res) => {
   res.end(Buffer.alloc(5000))
 }
 const ROUTER = { '/': page('Router'), '/satu': page('Satu'), '/cadangan': file('cadangan.bin'), '/salinan': file('salinan.bin') }
+const titled = (l, title) => until(title, async () => (await l.tab()).title === title)
+const panel = (l) => l.shell('document.querySelector("#panel").innerText')
+/** Isi Pusat Notifikasi. macOS memperbaruinya sesaat setelah diminta. */
+const notices = async (l, want) => {
+  let now
+  await until('notifikasi ' + JSON.stringify(want), async () => {
+    now = (await l.ask({ op: 'notices' })).map((n) => [n.title, n.from, n.body])
+    return isDeepStrictEqual(now, want)
+  }).catch(() => assert.deepEqual(now, want))
+}
+const activate = (l, id) => l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'activate',arg:${id}}) && 1`)
 const opened = (l, title) => until(title + ' terbuka', async () => { const t = await l.tab(); return t.title === title && !t.problem && !t.loading })
 const fresh = (l, old) => until('data baru', async () => { const now = await stored(l); return now.every((v, i) => v && v !== old[i]) })
 
@@ -149,8 +177,8 @@ test('situs', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) 
       await until('kembali', async () => { const t = await l.tab(); return t.title === 'Beranda' && !t.loading })
     }),
 
-    uji('satu geseran panjang hanya mundur satu halaman', { settings: { onboarded: true, memory: 'mati' } }, async (l) => {
-      for (const p of ['/', '/dua', '/tiga', '/empat']) await l.go(web.url + p)
+    ...[['', 'satu geseran panjang hanya mundur satu halaman'], ['?lambat', 'satu geseran panjang hanya mundur satu halaman, juga di situs yang lambat']].map(([kind, name]) => uji(name, { settings: { onboarded: true, memory: 'mati' } }, async (l) => {
+      for (const p of ['/', '/dua', '/tiga', '/empat']) await l.go(web.url + p + kind)
       if (process.platform !== 'win32') await rewake(l)
       const swipe = await swiper(l, 25)
       await sleep(400)
@@ -159,7 +187,7 @@ test('situs', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) 
       await until('mundur', async () => { const t = await l.tab(); return t.title !== 'Empat' && !t.loading })
       await sleep(1000)
       assert.equal((await l.tab()).title, 'Tiga')
-    }),
+    })),
 
     uji('hapus data satu situs, situs lain tidak tersentuh', {}, async (l) => {
       await l.go(web.url.replace('127.0.0.1', 'localhost') + '/masuk')
@@ -278,6 +306,152 @@ test('situs', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) 
       assert.deepEqual(await buttons(), ['Coba lagi'])
       assert.equal((await refused(l, 'https://nas.local/')).cause, 'sertifikat')
       assert.deepEqual(await buttons(), ['Coba lagi', 'Tetap buka…'])
+    }),
+
+    uji('situs bertanya dulu, lalu bisa menampilkan notifikasi', { app: true }, async (l) => {
+      l.needsNotices()
+      await l.go(web.url + '/obrolan')
+      await titled(l, 'default lalu default')
+      assert.equal(await panel(l), '', 'tanpa ketukan pengguna, situs tidak bisa bertanya')
+      await l.web('tanya(), 1')
+      await until('pertanyaan', async () => /127\.0\.0\.1 ingin menampilkan notifikasi/.test(await panel(l)))
+      await press(l, 'Izinkan')
+      await titled(l, 'dijawab granted')
+      await l.web('kabar("Pesan", { body: "Halo dari Rani", tag: "obrolan" }), 1')
+      await titled(l, 'Pesan show')
+      await notices(l, [['Pesan', '127.0.0.1', 'Halo dari Rani']])
+      await l.web('kabar("Dua pesan", { tag: "obrolan" }), 1')
+      await titled(l, 'Dua pesan show')
+      await notices(l, [['Dua pesan', '127.0.0.1', '']])
+      await l.web('window.n = kabar("Sementara"), 1')
+      await titled(l, 'Sementara show')
+      await l.web('n.close(), 1')
+      await titled(l, 'Sementara show close')
+      await notices(l, [['Dua pesan', '127.0.0.1', '']])
+
+      const { id } = await l.tab()
+      await l.command('tab-baru')
+      await l.ask({ op: 'notice-click', arg: 'Dua pesan' })
+      await until('tabnya dibuka', async () => (await l.tab()).id === id)
+      await titled(l, 'Dua pesan click close')
+      await notices(l, [])
+    }),
+
+    uji('izin notifikasi terbaca sejak halamannya dimuat, dan bisa dicabut', { app: true }, async (l) => {
+      l.needsNotices()
+      await l.go(web.url + '/obrolan')
+      const first = (await l.tab()).id
+      await open(l, web.url + '/obrolan')
+      await l.web('tanya(), 1')
+      await press(l, 'Izinkan')
+      await titled(l, 'dijawab granted')
+      await l.command('muat-ulang')
+      await titled(l, 'granted lalu granted')
+      await activate(l, first)
+      await l.command('muat-ulang')
+      await titled(l, 'granted lalu granted')
+
+      await l.command('pengaturan')
+      await until('tercatat', () => l.page('pengaturan', '/Diizinkan: notifikasi/.test(document.body.innerText)'))
+      await l.page('pengaturan', '[...document.querySelectorAll("button")].find((b) => b.textContent === "Cabut").click()')
+      await until('tercabut', () => l.page('pengaturan', '/Belum ada situs yang diberi/.test(document.body.innerText)'))
+      await activate(l, first)
+      await l.web('kabar("Basi"), 1')
+      await titled(l, 'Basi error')
+      await notices(l, [])
+      await l.command('muat-ulang')
+      await titled(l, 'default lalu default')
+    }),
+
+    uji('notifikasi lewat pekerja layanan dan status izinnya', { app: true }, async (l) => {
+      l.needsNotices()
+      await l.ask({ op: 'notice-allow', arg: web.url })
+      await l.go(web.url + '/obrolan')
+      await l.web(`navigator.permissions.query({ name: 'notifications' }).then((s) => { document.title = 'status ' + s.state }), 1`)
+      await titled(l, 'status granted')
+      await l.web(`navigator.serviceWorker.register('/pekerja.js').then((r) => r.showNotification('Pesanan tiba', { body: 'Di depan pintu' })).then(() => { document.title = 'terkirim' }), 1`)
+      await titled(l, 'terkirim')
+      await notices(l, [['Pesanan tiba', '127.0.0.1', 'Di depan pintu']])
+    }),
+
+    uji('notifikasi lama membuka situsnya', {}, async (l) => {
+      l.needsNotices()
+      await l.second(`--notifikasi=|${web.url}|lama`)
+      await until('situsnya terbuka', async () => (await l.tab()).url === web.url + '/')
+      const tabs = (await l.state()).tabs.length
+      await l.command('tab-baru')
+      await l.second(`--notifikasi=|${web.url}|lama`)
+      await until('tab yang sama', async () => (await l.tab()).url === web.url + '/')
+      assert.equal((await l.state()).tabs.length, tabs + 1, 'tidak membuka tab kedua')
+      await l.second('--notifikasi=|file:///etc/passwd|lama')
+      await l.second('--notifikasi=p9|https://a.id|lama')
+      await sleep(1500)
+      assert.equal((await l.state()).tabs.length, tabs + 1)
+      assert.ok(!existsSync(l.data + '.p9'), 'profil yang sudah tidak ada tidak dibuat lagi')
+    }),
+
+    uji('notifikasi dari jendela pop-up', { app: true }, async (l) => {
+      l.needsPopup()
+      await l.go(web.url + '/satu')
+      await l.web(`open('/obrolan', 'baru', 'width=400,height=300') && 1`)
+      const name = await l.view('popup-')
+      const shows = (title) => until(title, async () => (await l.eval(name, 'document.title')) === title)
+      await shows('default lalu default')
+      await l.eval(name, 'tanya(), 1')
+      await press(l, 'Izinkan')
+      await shows('dijawab granted')
+      await l.eval(name, 'kabar("Dari pop-up"), 1')
+      await shows('Dari pop-up show')
+      await notices(l, [['Dari pop-up', '127.0.0.1', '']])
+    }),
+
+    uji('jendela privat tidak menampilkan notifikasi', { app: true }, async (l) => {
+      l.needsNotices()
+      await l.command('jendela-privat')
+      await until('jendela kedua', async () => (await l.windows()).length === 2)
+      await until('siap', async () => (await l.state()).private && (await l.shell('document.querySelectorAll("[role=tab]").length')) > 0)
+      await l.go(web.url + '/obrolan')
+      await titled(l, 'denied lalu denied')
+      await l.web('tanya(), 1')
+      await titled(l, 'dijawab denied')
+      assert.equal(await panel(l), '')
+    }),
+
+    uji('daftar situs yang diizinkan tidak terbaca oleh situs lain', {}, async (l) => {
+      l.needsNotices()
+      await l.ask({ op: 'notice-allow', arg: 'https://rahasia.example' })
+      await l.go(web.url + '/obrolan')
+      // Halaman kosong yang dibuka sebuah situs memakai jendela skrip yang sama untuk halaman berikutnya.
+      await l.web(`(() => {
+        const w = open('about:blank', 'baru', 'width=400,height=300') ?? document.body.appendChild(document.createElement('iframe')).contentWindow
+        const peek = function () { document.title = 'bocor ' + Object.keys(this) }
+        w.Object.prototype.__defineGetter__(location.origin, peek)
+        Object.prototype.__defineGetter__(location.origin, peek)
+        w.location = '/satu'
+      })(), 1`)
+      await sleep(1200)
+      await l.ask({ op: 'notice-allow', arg: 'https://lain.example' })
+      await sleep(300)
+      assert.equal((await l.tab()).title, 'default lalu default')
+    }),
+
+    uji('tab yang boleh mengirim notifikasi tidak ditidurkan, satu untuk tiap situs', { env: { LAVORA_UJI_CEPAT: '60' }, settings: { onboarded: true, memory: 'hemat' } }, async (l) => {
+      await l.ask({ op: 'notice-allow', arg: web.url })
+      await l.go(web.url + '/obrolan')
+      const old = (await l.tab()).id
+      await open(l, web.url + '/obrolan')
+      await titled(l, 'granted lalu granted')
+      await l.web('berdetak(), 1')
+      const latest = (await l.tab()).id
+      await open(l, web.url.replace('127.0.0.1', 'localhost') + '/satu')
+      const plain = (await l.tab()).id
+      await l.command('tab-baru')
+      const tab = async (id) => (await l.state()).tabs.find((t) => t.id === id)
+      await until('yang lain tidur', async () => (await tab(old)).asleep && (await tab(plain)).asleep)
+      const { title } = await tab(latest)
+      await until('masih berdetak', async () => { const t = await tab(latest); return !t.asleep && t.title !== title })
+      await sleep(1500)
+      assert.ok(!(await tab(latest)).asleep)
     })
   ])
 })

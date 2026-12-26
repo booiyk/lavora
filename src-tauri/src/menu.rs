@@ -49,7 +49,7 @@ pub fn clicked(l: &mut Inti, id: &str) {
                 on_group(l, w, action);
             }
         }
-        ["profil", id] => profil::launch(id),
+        ["profil", id] => profil::launch(id, None),
         ["profil-baru", win] => {
             if let Some(w) = win.parse().ok().and_then(|w| l.win(w)) {
                 let _ = w.shell.set_focus();

@@ -1,5 +1,5 @@
 //! Yang dibutuhkan penyimpan kata sandi dari macOS: skrip terpisah di tiap situs, Keychain, Touch ID, dan papan klip.
-use super::{Reply, ask};
+use super::{Heard, Reply, ask};
 use super::macos::web;
 use super::macos_dialog::origin_of;
 use crate::sandi;
@@ -24,8 +24,8 @@ const MISSING: i32 = -25300;
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "LavoraPendengarSandi"]
-    #[ivars = u32]
+    #[name = "LavoraPendengar"]
+    #[ivars = (u32, Heard)]
     struct Ear;
 
     unsafe impl NSObjectProtocol for Ear {}
@@ -38,7 +38,8 @@ define_class!(
             // SAFETY: pembacaan properti di utas utama.
             let (main, origin) = unsafe { (frame.isMainFrame(), frame.securityOrigin()) };
             if let Some(text) = body.downcast_ref::<NSString>().filter(|_| main) {
-                sandi::heard(*self.ivars(), origin_of(&origin), &text.to_string());
+                let (tab, heard) = *self.ivars();
+                heard(tab, origin_of(&origin), &text.to_string());
             }
         }
     }
@@ -50,15 +51,23 @@ fn apart(mtm: MainThreadMarker) -> Retained<WKContentWorld> {
     unsafe { WKContentWorld::worldWithName(ns_string!("lavora"), mtm) }
 }
 
-pub fn install_passwords(view: &WKWebView, tab: u32) {
+/// Dengarkan pesan dari skrip di sebuah dunia skrip. Hanya bingkai utama yang didengar.
+pub fn listen(view: &WKWebView, tab: u32, name: &str, world: &WKContentWorld, heard: Heard) {
     let Some(mtm) = MainThreadMarker::new() else { return };
-    let ear = Ear::alloc(mtm).set_ivars(tab);
+    let ear = Ear::alloc(mtm).set_ivars((tab, heard));
     // SAFETY: `init` milik NSObject; sisanya panggilan biasa di utas utama. Pengendali isi memegang pendengarnya.
     unsafe {
         let ear: Retained<Ear> = msg_send![super(ear), init];
-        let c = view.configuration().userContentController();
-        c.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&*ear), &apart(mtm), &NSString::from_str(sandi::EAR));
-        c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
+        view.configuration().userContentController().addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&*ear), world, &NSString::from_str(name));
+    }
+}
+
+pub fn install_passwords(view: &WKWebView, tab: u32) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    listen(view, tab, sandi::EAR, &apart(mtm), sandi::heard);
+    // SAFETY: panggilan biasa di utas utama.
+    unsafe {
+        view.configuration().userContentController().addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(
             WKUserScript::alloc(mtm), &NSString::from_str(sandi::SCRIPT), WKUserScriptInjectionTime::AtDocumentStart, true, &apart(mtm),
         ));
     }

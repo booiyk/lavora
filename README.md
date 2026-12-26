@@ -2,7 +2,7 @@
 
 Peramban web yang rapi untuk Mac dan Windows, dengan kolom alamat, penanda, dan semua tab di sisi kiri.
 
-Status: beta (0.10.0-beta.8). Ditulis dengan Rust memakai Tauri. Halaman web ditampilkan oleh WebKit di Mac dan WebView2 di Windows.
+Status: beta (0.10.0-beta.9). Ditulis dengan Rust memakai Tauri. Halaman web ditampilkan oleh WebKit di Mac dan WebView2 di Windows.
 
 ## Menjalankan dari kode
 
@@ -44,8 +44,8 @@ npm start
 5. Dorong tag yang sama dengan nomor versi:
 
    ```sh
-   git tag v0.10.0-beta.8
-   git push origin v0.10.0-beta.8
+   git tag v0.10.0-beta.9
+   git push origin v0.10.0-beta.9
    ```
 
 GitHub Actions lalu menguji di tiga sistem, mengemas untuk Mac dan Windows, membuat rilis, dan memperbarui tautan unduhan di situs.

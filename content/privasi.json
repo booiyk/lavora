@@ -11,7 +11,8 @@
         "Cookie, cache, dan ikon dari situs yang Anda kunjungi.",
         "Di Windows, kata sandi yang Anda setujui untuk disimpan. Penyimpanannya dikelola WebView2 dan dienkripsi untuk akun Windows Anda.",
         "Di Mac, kata sandi yang Anda setujui untuk disimpan. Kata sandinya dienkripsi, dan kuncinya disimpan di Keychain milik macOS. Kata sandi hanya diisi setelah Anda memilih akunnya, dan tidak pernah lewat sambungan yang tidak terenkripsi, kecuali ke komputer Anda sendiri.",
-        "Jawaban Anda saat situs meminta kamera, mikrofon, atau lokasi.",
+        "Jawaban Anda saat situs meminta kamera, mikrofon, lokasi, atau izin menampilkan notifikasi.",
+        "Notifikasi dari situs yang Anda izinkan. Isinya ditampilkan oleh macOS atau Windows, dan bisa tertinggal di daftar notifikasinya sampai Anda menghapusnya.",
         "Bila Anda membuat profil, semua ini disimpan terpisah untuk tiap profil. Menghapus profil menghapus datanya."
       ],
       "note": "Siapa pun yang bisa masuk ke akun komputer Anda dapat membuka data ini. Hapus kapan saja lewat Pengaturan, bagian Data penjelajahan."

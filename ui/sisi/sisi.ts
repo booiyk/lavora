@@ -237,7 +237,7 @@ function siteInfo(): void {
   }[s.security]
   openPanel('situs', '', h('h2', {}, hostOf(t.url)), h('p', {}, text),
     s.settings.blockAds ? blocker(hostOf(t.url).replace(/^www\./, '')) : null,
-    h('p', {}, 'Izin kamera, mikrofon, dan lokasi ditanyakan langsung saat situs memintanya. Cabut izin di Pengaturan.'),
+    h('p', {}, 'Izin kamera, mikrofon, lokasi, dan notifikasi ditanyakan langsung saat situs memintanya. Cabut izin di Pengaturan.'),
     s.private ? null : h('div', { cls: 'deret' }, h('button', { cls: 'tombol', type: 'button', onclick: () => void forgetSite() }, 'Hapus data situs ini')))
 }
 
@@ -359,8 +359,9 @@ function askTab(q: Question | null): void {
   const choice = (label: string, how: 'ya' | 'tidak' | 'nanti', cls = ''): HTMLElement => h('button', { cls: 'tombol' + cls, type: 'button', onclick: () => answer(how) }, label)
   if (q.kind === 'izin') {
     const what = q.kinds.map((k) => DEVICES[k] ?? 'perangkat').sort().join(' dan ')
-    openPanel('tanya', '', h('h2', {}, q.kinds.includes(3) ? 'Beri tahu lokasi Anda?' : `Izinkan ${what}?`),
-      h('p', {}, q.kinds.includes(3) ? `${q.host} ingin mengetahui lokasi Anda.` : `${q.host} ingin memakai ${what}.`),
+    const [title, wish] = q.kinds.includes(3) ? ['Beri tahu lokasi Anda?', 'mengetahui lokasi Anda']
+      : q.kinds.includes(4) ? ['Izinkan notifikasi?', 'menampilkan notifikasi'] : [`Izinkan ${what}?`, `memakai ${what}`]
+    openPanel('tanya', '', h('h2', {}, title), h('p', {}, `${q.host} ingin ${wish}.`),
       h('div', { cls: 'deret' }, choice('Izinkan', 'ya', ' utama'), choice('Tolak', 'tidak')))
   } else {
     openPanel('tanya', '', h('h2', {}, q.update ? 'Perbarui kata sandi?' : 'Simpan kata sandi?'),

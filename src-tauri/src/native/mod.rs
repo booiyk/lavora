@@ -6,6 +6,8 @@ mod macos;
 #[cfg(target_os = "macos")]
 mod macos_dialog;
 #[cfg(target_os = "macos")]
+mod macos_kabar;
+#[cfg(target_os = "macos")]
 mod macos_sandi;
 #[cfg(target_os = "macos")]
 mod macos_unduhan;
@@ -15,7 +17,7 @@ mod windows;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 #[cfg(target_os = "macos")]
-pub use {macos::*, macos_sandi::*, macos_unduhan::*};
+pub use {macos::*, macos_kabar::*, macos_sandi::*, macos_unduhan::*};
 #[cfg(windows)]
 pub use windows::*;
 
@@ -38,6 +40,9 @@ pub struct Trail {
     pub busy: bool,
 }
 pub type Reply<T> = Box<dyn FnOnce(T) + Send>;
+/// Penerima pesan dari skrip di halaman: tabnya, asalnya menurut mesin web, dan isinya.
+#[cfg(not(windows))]
+pub type Heard = fn(u32, String, &str);
 
 /// Kemajuan unduhan menurut mesin web. `total` nol berarti ukurannya tidak diberitahukan situs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -88,6 +93,20 @@ pub struct Permission {
     pub kind: i32,
     pub origin: String,
     pub allowed: bool,
+}
+
+/// Notifikasi sebuah situs. Yang kuncinya sama menggantikan yang lama.
+#[cfg(not(windows))]
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Notice {
+    pub key: String,
+    pub title: String,
+    /// Nama situsnya.
+    pub from: String,
+    pub body: String,
+    pub sound: bool,
+    /// Hanya memperbarui yang sudah tampil, tanpa muncul lagi di layar.
+    pub quiet: bool,
 }
 
 /// Pengaturan yang dijalankan oleh mesin web.

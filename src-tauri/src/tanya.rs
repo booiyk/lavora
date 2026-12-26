@@ -17,6 +17,7 @@ pub type Decide = Box<dyn FnOnce(bool)>;
 pub const MICROPHONE: i32 = 1;
 pub const CAMERA: i32 = 2;
 pub const LOCATION: i32 = 3;
+pub const NOTICE: i32 = 4;
 
 thread_local! {
     static WAITING: RefCell<HashMap<u32, Decide>> = RefCell::default();
@@ -65,7 +66,7 @@ impl Inti {
         }));
     }
 
-    fn secret_tab(&self, tab: u32) -> Option<bool> {
+    pub fn secret_tab(&self, tab: u32) -> Option<bool> {
         self.windows.iter().find(|w| w.tab(tab).is_some()).map(|w| w.secret)
     }
 
@@ -76,7 +77,7 @@ impl Inti {
 
     fn asked_permission(&mut self, q: Question) {
         let What::Permission { origin, kinds } = &q.what else { return };
-        let Some(secret) = self.secret_tab(q.tab) else { return self.decide(q.id, false) };
+        let Some(secret) = self.secret_tab(q.tab).filter(|secret| !(*secret && kinds.contains(&NOTICE))) else { return self.decide(q.id, false) };
         let all = if secret { self.private_permissions.clone() } else { self.db.permissions().unwrap_or_default() };
         let answers: Vec<_> = kinds.iter().map(|k| all.iter().find(|p| p.kind == *k && p.origin == *origin).map(|p| p.allowed)).collect();
         match known(&answers) {
@@ -162,6 +163,9 @@ impl Inti {
     pub fn forget_permission(&mut self, kind: i32, origin: &str) {
         let _ = self.db.forget_permission(kind, origin);
         self.private_permissions.retain(|p| p.kind != kind || p.origin != origin);
+        if kind == NOTICE {
+            self.spread_notices();
+        }
     }
 }
 

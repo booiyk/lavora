@@ -14,6 +14,8 @@ mod inti;
 mod keys;
 mod menu;
 mod native;
+#[cfg(not(windows))]
+mod notifikasi;
 mod profil;
 mod protocol;
 #[cfg(not(windows))]
@@ -56,6 +58,10 @@ fn main() {
     let app = builder
         // Peluncuran kedua hanya meneruskan alamatnya ke Lavora yang sudah berjalan.
         .plugin(tauri_plugin_single_instance::init(|_, args, _| {
+            #[cfg(not(windows))]
+            if notifikasi::passed(&args) {
+                return;
+            }
             let urls = web_urls(args.into_iter().skip(1));
             post(move |l| {
                 if urls.is_empty() {
@@ -132,6 +138,10 @@ fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
         inti::launch(l, &urls);
         updater::start(l);
     });
+    #[cfg(target_os = "macos")]
+    native::watch_notices();
+    #[cfg(not(windows))]
+    notifikasi::passed(&std::env::args().collect::<Vec<_>>());
     #[cfg(feature = "uji")]
     uji::start();
     tauri::async_runtime::spawn(async {

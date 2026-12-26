@@ -2,7 +2,7 @@
 //! jumlah tab yang aktif, bukan jumlah tab yang terbuka. Saat dibuka lagi, halamannya dimuat ulang dengan
 //! riwayat maju-mundur, posisi gulir, dan data sesinya seperti semula.
 use crate::inti::{Inti, Tab, post};
-use crate::urls::{host_of, internal_page, is_web};
+use crate::urls::{host_of, internal_page, is_web, origin_of};
 use crate::native;
 use serde::Deserialize;
 use tauri::Manager;
@@ -45,6 +45,8 @@ fn elapsed(since: Instant) -> Duration {
 #[serde(default)]
 pub struct Rest {
     busy: bool,
+    /// Situs ini boleh menampilkan notifikasi, yang hanya datang selama halamannya hidup.
+    notify: bool,
     x: f64,
     y: f64,
     origin: String,
@@ -68,7 +70,7 @@ pub const WATCH: &str = r"(() => {
   Object.defineProperty(window, '__lavora_rehat', { value: () => {
     let store = null;
     try { if (sessionStorage.length) store = JSON.stringify({ ...sessionStorage }) } catch {}
-    return JSON.stringify({ busy: draft() || playing() || document.activeElement?.tagName === 'IFRAME', x: scrollX, y: scrollY, origin: location.origin, store });
+    return JSON.stringify({ busy: draft() || playing() || document.activeElement?.tagName === 'IFRAME', notify: self.Notification?.permission === 'granted', x: scrollX, y: scrollY, origin: location.origin, store });
   } });
 })()";
 
@@ -184,17 +186,17 @@ impl Inti {
         }
     }
 
-    /// Hentikan sementara tab yang tidak terlihat, kecuali videonya sedang mengambang.
+    /// Hentikan sementara tab yang tidak terlihat, kecuali videonya sedang mengambang atau situsnya boleh mengirim notifikasi.
     fn suspend(&mut self, win: u32, id: u32) {
         let Some(t) = self.tab_mut(win, id) else { return };
         t.suspended = true;
         let Some(v) = t.web.clone() else { return };
         let label = v.label().to_string();
-        let _ = v.eval_with_callback("!!document.pictureInPictureElement", move |floating| {
+        let _ = v.eval_with_callback("!!document.pictureInPictureElement || self.Notification?.permission === 'granted'", move |needed| {
             let label = label.clone();
             post(move |l| {
                 let win = l.home(win, id);
-                if floating != "true"
+                if needed != "true"
                     && l.win(win).is_some_and(|w| !w.seen(id))
                     && let Some(v) = l.tab_mut(win, id).filter(|t| t.suspended).and_then(|t| t.web.as_ref()).filter(|v| v.label() == label)
                 {
@@ -202,6 +204,12 @@ impl Inti {
                 }
             });
         });
+    }
+
+    /// Tab terakhir yang dilihat dari sebuah situs. Tab itulah yang tetap bangun untuk menerima notifikasinya.
+    fn latest_of(&self, origin: &str, id: u32) -> bool {
+        let all = self.windows.iter().filter(|w| !w.secret).flat_map(|w| &w.tabs).filter(|t| t.web.is_some() && origin_of(&t.url).is_some_and(|o| o == origin));
+        all.max_by_key(|t| t.seen).is_some_and(|t| t.id == id)
     }
 
     /// Minta halaman bersiap tidur. Bila sedang bersuara atau berisi tulisan yang belum dikirim, ia dibiarkan.
@@ -219,9 +227,10 @@ impl Inti {
             let (view, label) = (view.clone(), label.clone());
             post(move |l| {
                 let win = l.home(win, id);
+                let needed = rest.as_ref().is_some_and(|r| r.notify && l.latest_of(&r.origin, id));
                 let Some(t) = l.tab_mut(win, id) else { return };
                 match rest {
-                    Some(r) if !r.busy && r.store.as_ref().is_none_or(|s| s.len() < 1_000_000) => {
+                    Some(r) if !r.busy && !needed && r.store.as_ref().is_none_or(|s| s.len() < 1_000_000) => {
                         native::trail(&view, Box::new(move |trail| post(move |l| l.sleep(win, id, &label, r, trail))));
                     }
                     _ => {

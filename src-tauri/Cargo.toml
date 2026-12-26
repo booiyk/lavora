@@ -1,6 +1,6 @@
 [package]
 name = "lavora"
-version = "0.10.0-beta.8"
+version = "0.10.0-beta.9"
 description = "Peramban desktop yang tenang untuk Mac dan Windows."
 authors = ["Lavora"]
 license = "MIT"
@@ -48,6 +48,7 @@ objc2-app-kit = "0.3"
 objc2-web-kit = "0.3"
 objc2-local-authentication = "0.3"
 objc2-security = "0.3"
+objc2-user-notifications = "0.3"
 security-framework = "3"
 block2 = "0.6"
 

@@ -2,12 +2,12 @@
 // di Mac dan Windows memakai layar yang ada, tanpa tetikus dan papan ketik buatan.
 import { execFileSync, spawn } from 'node:child_process'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -46,8 +46,8 @@ export async function use(t, options, run) {
   const l = await Lavora.start(options)
   try { await run(l) } catch (e) {
     if (e instanceof NoInput) return t.skip(e.message)
-    e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n')
-    throw e
+    // Catatan Lavora ditempelkan ke galat baru, karena pesan milik assert tidak ikut berubah.
+    throw new Error([e.message, ...l.log.split('\n').filter((x) => !/dbus|^$/.test(x))].join('\n'), { cause: e })
   } finally { await l.stop() }
 }
 
@@ -85,11 +85,27 @@ export async function site(routes, tls, port = 0) {
   return { url, server, close: () => { server.closeAllConnections(); server.close() } }
 }
 
+/** macOS hanya melayani notifikasi dari program yang berada di dalam paket .app bertanda tangan. */
+let bundled
+function bundle() {
+  if (process.platform !== 'darwin') return BIN
+  if (bundled) return bundled
+  const app = join(dirname(BIN), 'Lavora Uji.app', 'Contents')
+  mkdirSync(join(app, 'MacOS'), { recursive: true })
+  const info = { CFBundleIdentifier: 'id.lavora.browser.uji', CFBundleExecutable: 'lavora', CFBundleName: 'Lavora Uji', CFBundlePackageType: 'APPL', CFBundleVersion: '1' }
+  writeFileSync(join(app, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>${Object.entries(info).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('')}</dict></plist>`)
+  copyFileSync(BIN, join(app, 'MacOS', 'lavora'))
+  execFileSync('codesign', ['--force', '--sign', '-', dirname(app)], { stdio: 'ignore' })
+  return (bundled = join(app, 'MacOS', 'lavora'))
+}
+
 export class Lavora {
   asked = []
 
-  static async start({ home, settings = { onboarded: true }, args = [], env = {}, size = '1280x820', wm = true, files = {} } = {}) {
+  /** `app`: jalankan dari dalam paket .app di Mac. */
+  static async start({ home, settings = { onboarded: true }, args = [], env = {}, size = '1280x820', wm = true, files = {}, app } = {}) {
     const l = new Lavora()
+    l.bin = app ? bundle() : BIN
     l.home = home ?? mkdtempSync(join(tmpdir(), 'lavora-uji-'))
     const n = ++counter + 100
     const data = join(l.home, 'data', 'id.lavora.browser')
@@ -127,8 +143,8 @@ export class Lavora {
     const bus = join(this.home, 'bus')
     const stdio = ['ignore', 'pipe', 'pipe']
     this.p = linux
-      ? spawn('dbus-run-session', ['--', 'sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; exec "$@"', bus, BIN, ...args], { env: this.env, stdio, detached: true })
-      : spawn(BIN, args, { env: this.env, stdio })
+      ? spawn('dbus-run-session', ['--', 'sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; exec "$@"', bus, this.bin, ...args], { env: this.env, stdio, detached: true })
+      : spawn(this.bin, args, { env: this.env, stdio })
     for (const s of [this.p.stdout, this.p.stderr]) s.on('data', (d) => (this.log += d))
     this.exited = new Promise((ok) => this.p.on('exit', (code, signal) => {
       // Kode kerusakan di Windows baru terbaca dalam heksadesimal, misalnya c0000005.
@@ -208,7 +224,7 @@ export class Lavora {
   /** Jalankan Lavora sekali lagi pada bus yang sama, seperti mengeklik tautan di aplikasi lain. */
   async second(...args) {
     const env = { ...this.env, LAVORA_UJI_PORT: '', ...(linux && { DBUS_SESSION_BUS_ADDRESS: readFileSync(join(this.home, 'bus'), 'utf8').trim() }) }
-    return new Promise((ok) => spawn(BIN, args, { env, stdio: 'ignore' }).on('exit', ok))
+    return new Promise((ok) => spawn(this.bin, args, { env, stdio: 'ignore' }).on('exit', ok))
   }
   /** Sudut kiri atas isi jendela di layar; bingkai pengelola jendela tidak ikut dihitung. */
   async origin() {
@@ -220,6 +236,10 @@ export class Lavora {
 
   /** Gerakan jari hanya bisa ditiru lewat jalan uji milik WebView2 dan WKWebView. */
   needsTouch() { if (linux) throw new NoInput('perlu papan sentuh buatan') }
+  /** WebView2 menampilkan notifikasi dan menanyakan izinnya sendiri. */
+  needsNotices() { if (process.platform === 'win32') throw new NoInput('notifikasinya milik WebView2') }
+  /** Hanya WebKit di Mac yang memberi tahu ukuran jendela yang diminta situs. */
+  needsPopup() { if (process.platform !== 'darwin') throw new NoInput('jendela pop-up di sini dibuka sebagai tab, atau milik WebView2') }
   /** Nama domain karangan hanya sampai ke situs uji lewat proksi, dan WKWebView memakai proksi milik Mac. */
   needsProxy() { if (process.platform === 'darwin') throw new NoInput('perlu proksi untuk nama domain karangan') }
   needsInput() { if (!linux || process.env.UJI_TANPA_MASUKAN) throw new NoInput('perlu tetikus dan papan ketik buatan') }
@@ -246,7 +266,7 @@ export class Lavora {
   /** Jendela profil lain adalah proses sendiri. Di Linux ia ikut berhenti bersama kelompok prosesnya. */
   #sweep() {
     try {
-      if (process.platform === 'darwin') execFileSync('pkill', ['-9', '-f', BIN], { stdio: 'ignore' })
+      if (process.platform === 'darwin') execFileSync('pkill', ['-9', '-f', this.bin], { stdio: 'ignore' })
       if (process.platform === 'win32') {
         execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-Process lavora -ErrorAction SilentlyContinue | Where-Object Path -eq '${BIN}' | Stop-Process -Force`], { stdio: 'ignore' })
       }

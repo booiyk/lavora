@@ -1,5 +1,56 @@
 [
   {
+    "version": "0.10.0-beta.9",
+    "date": "2026-12-26",
+    "title": "Hal kecil yang dipakai tiap hari",
+    "changes": [
+      {
+        "kind": "Baru",
+        "items": [
+          "Geser dua jari di papan sentuh untuk kembali atau maju, dan cubit untuk memperbesar. \"Ukuran asli\" mengembalikan ukurannya.",
+          "Lavora bertanya dulu bila Anda menutupnya, atau memasang versi baru, selagi masih ada unduhan yang akan terhenti.",
+          "Hapus data satu situs saja lewat ikon gembok. Anda tetap masuk di situs lain.",
+          "Router, NAS, dan perangkat lain di jaringan Anda bisa dibuka walau sertifikatnya buatan sendiri. Lavora meminta Anda memastikannya dulu, dan izinnya berlaku sampai Lavora ditutup. Situs di internet tetap ditolak.",
+          "Laporkan masalah dari menu atau halaman Tentang. Formulirnya hanya diisi versi Lavora dan sistem Anda.",
+          "Mac: situs yang Anda izinkan bisa menampilkan notifikasi, selama situsnya terbuka di sebuah tab."
+        ]
+      },
+      {
+        "kind": "Berubah",
+        "items": [
+          "Satu tab dari tiap situs yang boleh menampilkan notifikasi tidak ditidurkan, supaya notifikasinya tetap sampai."
+        ]
+      },
+      {
+        "kind": "Diperbaiki",
+        "items": [
+          "Unduhan berlanjut sampai selesai walau tabnya ditutup atau tidur, atau salah satu jendelanya ditutup.",
+          "Keluar selagi mengunduh tidak lagi meninggalkan berkas setengah jadi.",
+          "Setelah pemuatan dihentikan, atau alamat yang diketik ternyata berkas unduhan, alamat dan judul halaman yang masih tampil kembali.",
+          "Pesan gagal dari alamat lama tidak lagi menutupi halaman yang baru.",
+          "Foto di bilah kiri tidak lagi hilang di pagi hari, dan ikon situs seperti Wikipedia sekarang tampil.",
+          "Mac: jendela pop-up yang muncul tanpa Anda klik sekarang ditolak.",
+          "Mac: tombol kembali berfungsi di halaman yang gagal dibuka.",
+          "Mac: unduhan yang dibatalkan tidak meninggalkan berkas. Yang belum selesai berakhiran .unduhan.",
+          "Windows: iklan di dalam bingkai dari situs lain ikut diblokir.",
+          "Windows: saat dua halaman tampil berdampingan, perintah sampai ke halaman yang benar.",
+          "Windows: halaman tidak lagi tertutup pesan galat setelah mengunduh, menghentikan pemuatan, atau membuka halaman galat milik situsnya sendiri.",
+          "Windows: tab yang bangun kembali ke posisi gulir dan data sesinya.",
+          "Windows: judul tab tidak lagi hilang saat alamat yang sama dibuka sekali lagi."
+        ]
+      },
+      {
+        "kind": "Belum tersedia",
+        "items": [
+          "Notifikasi dari situs yang tabnya sudah ditutup.",
+          "Ekstensi dan sinkronisasi antarperangkat.",
+          "Mengambil alih jendela Terminal yang sudah Anda buka sendiri. Sesi bersama harus dimulai dari Lavora.",
+          "Di Mac: mengisi kata sandi di jendela pop-up dan di formulir yang disematkan dari situs lain."
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.10.0-beta.8",
     "date": "2026-12-26",
     "title": "Melengkapi versi Mac",

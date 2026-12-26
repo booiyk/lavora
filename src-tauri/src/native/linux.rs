@@ -1,10 +1,10 @@
 //! WebKitGTK. Dipakai untuk pengembangan dan uji otomatis; Lavora dirilis untuk Mac dan Windows.
-use super::{Info, Options, Progress, Reply, Shot, Steer, Trail, ask};
+use super::{Heard, Info, Notice, Options, Progress, Reply, Shot, Steer, Trail, ask};
 use crate::blokir;
 use crate::inti::post;
 use crate::keys::{self, Mods};
-use crate::urls::{host_of, within};
-use crate::{commands, sandi, sertifikat, tanya, terminal, web};
+use crate::urls::{host_of, origin_of, within};
+use crate::{commands, notifikasi, sandi, sertifikat, tanya, terminal, web};
 use gtk::gdk::ModifierType;
 use gtk::gio::TlsCertificate;
 use gtk::glib::Propagation;
@@ -47,6 +47,9 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
         watch_permissions(&v, tab);
         if OWN_PASSWORDS {
             install_passwords(&v, tab);
+        }
+        if OWN_NOTICES {
+            listen(&v, tab, notifikasi::EAR, None, notifikasi::heard);
         }
         if let Some(s) = WebViewExt::settings(&v) {
             s.set_enable_page_cache(false);
@@ -281,20 +284,28 @@ pub fn apply(view: &Webview) {
 pub const OWN_PASSWORDS: bool = cfg!(feature = "uji");
 const APART: &str = "lavora";
 
+/// Dengarkan pesan dari skrip. Dunia skrip yang kosong berarti dunia milik halamannya.
+fn listen(v: &WebView, tab: u32, name: &str, world: Option<&str>, heard: Heard) {
+    let Some(m) = v.user_content_manager() else { return };
+    let view = v.downgrade();
+    m.connect_script_message_received(Some(name), move |_, r| {
+        if let (Some(v), Some(text)) = (view.upgrade(), r.js_value()) {
+            heard(tab, v.uri().and_then(|u| origin_of(&u)).unwrap_or_default(), &text.to_string());
+        }
+    });
+    // SAFETY: teksnya hidup selama panggilan.
+    unsafe {
+        match world {
+            Some(world) => ffi::webkit_user_content_manager_register_script_message_handler_in_world(m.to_glib_none().0, name.to_glib_none().0, world.to_glib_none().0),
+            None => ffi::webkit_user_content_manager_register_script_message_handler(m.to_glib_none().0, name.to_glib_none().0),
+        };
+    }
+}
+
 /// Pasang skrip kata sandi di dunia skrip yang tidak terlihat oleh halamannya.
 fn install_passwords(v: &WebView, tab: u32) {
     let Some(m) = v.user_content_manager() else { return };
-    let view = v.downgrade();
-    m.connect_script_message_received(Some(sandi::EAR), move |_, r| {
-        if let (Some(v), Some(text)) = (view.upgrade(), r.js_value()) {
-            let origin = v.uri().and_then(|u| u.parse::<tauri::Url>().ok()).map(|u| u.origin().ascii_serialization());
-            sandi::heard(tab, origin.unwrap_or_default(), &text.to_string());
-        }
-    });
-    // SAFETY: teksnya hidup selama panggilan, dan WebKit memegang salinan skripnya sendiri.
-    unsafe {
-        ffi::webkit_user_content_manager_register_script_message_handler_in_world(m.to_glib_none().0, sandi::EAR.to_glib_none().0, APART.to_glib_none().0);
-    }
+    listen(v, tab, sandi::EAR, Some(APART), sandi::heard);
     m.add_script(&UserScript::for_world(sandi::SCRIPT, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, APART, &[], &[]));
 }
 
@@ -329,6 +340,39 @@ fn site_data(view: &Webview, then: impl FnOnce(&WebsiteDataManager, Vec<WebsiteD
         let data = m.clone();
         m.fetch(WebsiteDataTypes::ALL, gtk::gio::Cancellable::NONE, move |all| then(&data, all.unwrap_or_default()));
     });
+}
+
+/// Jalankan skrip di tiap halaman berikutnya, sebelum skrip situsnya.
+pub fn add_script(view: &Webview, js: &str) {
+    let js = js.to_string();
+    ask(view, move |v| {
+        if let Some(m) = v.inner().user_content_manager() {
+            m.add_script(&UserScript::new(&js, UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]));
+        }
+    });
+}
+
+/// Notifikasi situs ditujukan untuk Mac. Di sini ia hanya dicatat untuk uji, tidak ditampilkan.
+pub const OWN_NOTICES: bool = cfg!(feature = "uji");
+thread_local!(static NOTICES: RefCell<Vec<Notice>> = const { RefCell::new(vec![]) });
+
+pub fn allow_notices(done: Reply<bool>) {
+    done(OWN_NOTICES);
+}
+
+pub fn show_notice(n: Notice, done: Reply<bool>) {
+    withdraw_notice(&n.key);
+    NOTICES.with_borrow_mut(|all| all.push(n));
+    done(OWN_NOTICES);
+}
+
+pub fn withdraw_notice(key: &str) {
+    NOTICES.with_borrow_mut(|all| all.retain(|n| n.key != key));
+}
+
+#[cfg(feature = "uji")]
+pub fn notices(done: Reply<Vec<Notice>>) {
+    done(NOTICES.with_borrow(Vec::clone));
 }
 
 pub fn vault_key() -> Result<[u8; 32], String> {

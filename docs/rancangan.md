@@ -2,7 +2,7 @@
 
 ## Tujuan
 
-Peramban harian yang tenang: satu bilah di kiri untuk alamat, penanda, dan semua tab, lalu halaman web yang mengisi sisanya. Bukan tujuan versi ini: ekstensi dan sinkronisasi. Penyimpan sandi hanya ada di Windows, karena WebView2 menyediakannya.
+Peramban harian yang tenang: satu bilah di kiri untuk alamat, penanda, dan semua tab, lalu halaman web yang mengisi sisanya. Bukan tujuan versi ini: ekstensi dan sinkronisasi.
 
 ## Mengapa Rust dan Tauri
 
@@ -23,7 +23,8 @@ Akibatnya situs bisa tampil sedikit berbeda di Mac dan Windows, dan beberapa fit
 - Setiap tab adalah webview sendiri, dibuat baru saat tab pertama kali dibuka.
 - Seluruh keadaan dipegang satu struktur (`inti.rs`) di utas utama. Kejadian dari mesin web masuk lewat antrean.
 - Pesan gagal muat digambar oleh bilah, yang melebar memenuhi jendela.
-- WKWebView di Mac tidak mengabarkan kegagalan lewat Tauri. Lavora memantau halaman yang tidak kunjung mulai, lalu memeriksa sebabnya sendiri (`web::diagnose`).
+- Kegagalan memuat dibaca langsung dari mesin webnya, karena Tauri tidak meneruskannya. Bila sebabnya tidak jelas, Lavora memeriksanya sendiri (`web::diagnose`).
+- Alamat yang diminta langsung tampil di bilah, tetapi yang masih terlihat diingat (`Shown`). Bila permintaannya dihentikan atau ternyata unduhan, alamat dan judul lama kembali.
 - Dialog `alert`, `confirm`, `prompt`, dan masuk HTTP di Mac disediakan sendiri (`native/macos_dialog.rs`), karena wry tidak menyediakannya.
 
 ## Dua halaman
@@ -50,12 +51,25 @@ Perintah `terminal` punya izin tersendiri yang hanya diberikan kepada `dalam-*-t
 
 Tiap profil adalah proses Lavora sendiri dengan pengenal aplikasi sendiri (`--profil=p2`). Folder data, cookie, dan pencegah peluncuran gandanya ikut terpisah tanpa kode khusus, dan profil yang tertutup tidak memakai memori. Di Mac, WebKit menyimpan data per aplikasi, jadi profil memakai penyimpanan bernomor yang baru ada sejak macOS 14.
 
+## Geser dan cubit
+
+WebKit di Mac mengenali geseran dua jari sendiri. Di Windows geseran bawaan WebView2 dimatikan dan diganti skrip di halaman (`SWIPE` di `web.rs`), karena yang bawaan tidak mengenal riwayat dari sebelum tabnya tidur. Skrip yang sama dipakai di Mac untuk tab yang baru bangun. Satu gerakan berakhir setelah 200 milidetik tanpa peristiwa roda, dan jeda karena halamannya sibuk tidak dihitung. Tanpa aturan itu satu luncuran panjang mundur beberapa halaman di situs yang lambat.
+
+## Unduhan yang masih berjalan
+
+Unduhan milik webview yang memulainya, dan ikut terputus bila webview itu ditutup. Webview milik tab yang ditutup atau ditidurkan karena itu disimpan tersembunyi sampai unduhannya selesai, dan pindah ke jendela lain bila jendelanya ditutup (`hemat.rs`). Lavora baru bertanya bila unduhannya memang akan berhenti: saat keluar, saat memasang versi baru, dan saat jendela terakhir ditutup di Windows.
+
+## Sertifikat buatan sendiri
+
+Router dan NAS biasanya memakai sertifikat yang tidak dijamin siapa pun. Lavora menawarkan "Tetap buka" hanya untuk alamat di jaringan sendiri: angka, nama tanpa titik, dan akhiran seperti `.local`. Izinnya berlaku untuk sertifikat yang persis dilihat saat itu, sampai Lavora ditutup (`sertifikat.rs`). Situs umum tidak pernah dikecualikan, karena di sanalah sertifikat palsu dipakai untuk mencuri kata sandi.
+
 ## Hemat memori
 
 Memori dipakai oleh tab yang hidup, jadi yang dibatasi adalah jumlahnya (`hemat.rs`).
 
 - Bawaannya paling banyak empat tab situs hidup. Tab ke-5 dan seterusnya tidur setelah 30 detik ditinggalkan, mulai dari yang paling lama tidak dilihat. Tab lain tidur setelah lima menit. Mode "Sehemat mungkin", dan komputer yang memorinya hampir habis, memakai batas dua tab dan satu menit.
 - Sebelum tidur, halaman ditanya apakah ia bersuara, memakai kamera atau mikrofon, atau berisi ketikan yang belum dikirim. Bila ya, ia dibiarkan hidup, walau batasnya terlewati.
+- Situs yang diizinkan menampilkan notifikasi hanya bisa mengirimnya selama halamannya hidup. Karena itu satu tabnya, yang terakhir dilihat, tidak ditidurkan. Tab lain dari situs yang sama tetap tidur.
 - Tidur berarti webview-nya ditutup. Posisi gulir, `sessionStorage`, dan daftar maju-mundur diingat di memori Lavora dan dikembalikan saat bangun. Isi halaman yang hanya hidup di JavaScript akan dimuat ulang.
 - Tab privat hanya ditangguhkan, karena menutup webview terakhirnya akan mengeluarkan pengguna dari semua situs.
 - Di Windows, tab yang tidak terlihat juga diminta melepas cache-nya dan ditangguhkan setelah satu menit.
@@ -75,6 +89,16 @@ WebView2 menyimpan kata sandi dan izin situs sendiri. WebKit tidak, jadi Lavora 
 - Pertanyaannya tampil di bilah kiri, bukan di atas halaman, jadi situs tidak bisa menirunya atau menutupinya. Satu pertanyaan tampil dalam satu waktu, hanya selama tabnya dilihat.
 - Skrip pengisi (`skrip/sandi.js`) berjalan di dunia skrip terpisah, hanya di halaman utama. Halaman tidak bisa memanggilnya. Kata sandi baru dikirim ke sana setelah pengguna memilih akunnya, dan alamat situsnya diambil dari WebKit, bukan dari pesan skrip.
 - Tiap kata sandi dienkripsi dengan AES-256-GCM dan terikat pada situs serta nama penggunanya. Hanya satu kunci yang disimpan di Keychain, supaya macOS tidak bertanya untuk tiap situs. Selama aplikasinya belum ditandatangani dengan sertifikat Apple, macOS bisa bertanya lagi setelah pembaruan.
+
+## Notifikasi situs di Mac
+
+WebView2 menampilkan notifikasi sendiri. WebKit tidak, jadi `notifikasi.js` menggantikan `Notification` di halaman utama dan meneruskan isinya ke Rust (`notifikasi.rs`), lalu macOS yang menampilkannya (`native/macos_kabar.rs`).
+
+- Pesan dari halaman tidak dipercaya. Asalnya disebutkan oleh WebKit, dan izinnya diperiksa lagi di Rust untuk tiap notifikasi.
+- `Notification.permission` dibaca situs tanpa menunggu, jadi jawabannya harus sudah ada sebelum skrip situs berjalan. Situs hanya bisa membaca jawaban untuk dirinya sendiri.
+- Tidak ada layanan pendorong. Notifikasi hanya datang selama situsnya terbuka di sebuah tab.
+- Jendela privat tidak pernah menampilkan notifikasi, karena isinya tertinggal di Pusat Notifikasi.
+- Semua profil memakai satu nama aplikasi di macOS. Kunci tiap notifikasi memuat profilnya, sehingga klik diteruskan ke Lavora milik profil itu.
 
 ## Jeda unduhan di Mac
 

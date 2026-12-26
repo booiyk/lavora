@@ -89,6 +89,12 @@ pub fn list() -> Vec<Profile> {
     saved().profiles
 }
 
+/// Apakah profil ini masih ada di daftar?
+#[cfg(not(windows))]
+pub fn known(id: &str) -> bool {
+    id.is_empty() || list().iter().any(|p| p.id == id)
+}
+
 pub fn here() -> &'static str {
     HERE.get().map_or("", |h| h.id.as_str())
 }
@@ -143,7 +149,7 @@ pub fn add(name: &str) -> Option<String> {
 }
 
 /// Buka profil sebagai Lavora tersendiri. Bila sudah terbuka, jendelanya yang dimunculkan.
-pub fn launch(id: &str) {
+pub fn launch(id: &str, extra: Option<String>) {
     if !(id.is_empty() || safe(id)) {
         return;
     }
@@ -163,6 +169,7 @@ pub fn launch(id: &str) {
     if !id.is_empty() {
         c.arg(format!("{FLAG}{id}"));
     }
+    c.args(extra);
     match c.spawn() {
         // Tunggu di utas lain supaya prosesnya tidak menjadi zombi.
         Ok(mut child) => drop(std::thread::spawn(move || child.wait())),

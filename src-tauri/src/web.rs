@@ -106,7 +106,14 @@ pub fn inner(window: &Window, win: u32, page: &'static str, url: &str, color: Co
 /// Geser dua jari di papan sentuh. WebKit mengenalinya sendiri, kecuali di tab yang baru bangun karena riwayatnya masih kosong.
 /// Satu gerakan adalah deretan peristiwa roda yang rapat. Selama isinya masih bisa digulir, geseran bukan perintah.
 /// Yang mengalir sejak halamannya mulai tampil adalah sisa geseran yang membawanya ke sini, jadi dianggap sudah terpakai.
-const SWIPE: &str = "let x = 0, y = 0, last = performance.now(), spent = true, fine = false;
+/// Halaman yang sibuk baru menerima peristiwanya belakangan, jadi jeda dihitung hanya selagi halamannya sempat menggambar.
+const SWIPE: &str = "let x = 0, y = 0, last = performance.now(), spent = true, fine = false, still = false, timer;
+        const wait = () => {
+          still = false;
+          clearTimeout(timer);
+          const mine = timer = setTimeout(() => requestAnimationFrame(() => { still ||= mine === timer }), 200);
+        };
+        requestAnimationFrame(wait);
         const holds = (el, left) => {
           if (!(el instanceof Element)) return false;
           const style = getComputedStyle(el), scrolls = el === document.scrollingElement || /auto|scroll/.test(style.overflowX);
@@ -118,8 +125,9 @@ const SWIPE: &str = "let x = 0, y = 0, last = performance.now(), spent = true, f
         };
         addEventListener('wheel', (e) => {
           if (!e.isTrusted) return;
-          if (e.timeStamp - last > 200) { x = y = 0; spent = fine = false }
+          if (still && e.timeStamp - last > 200) { x = y = 0; spent = fine = false }
           last = e.timeStamp;
+          wait();
           x += e.deltaX; y += Math.abs(e.deltaY);
           // Roda tetikus bergerak per 120, papan sentuh tidak.
           fine ||= e.wheelDeltaX % 120 !== 0;
@@ -184,7 +192,7 @@ fn base(label: String, url: &str, secret: bool) -> WebviewBuilder<Wry> {
     b
 }
 
-pub fn site(window: &Window, win: u32, t: &Tab, secret: bool, wake: Option<String>, spelling: bool) -> tauri::Result<Webview> {
+pub fn site(window: &Window, win: u32, t: &Tab, secret: bool, scripts: Vec<String>, spelling: bool) -> tauri::Result<Webview> {
     let (tab, url, token) = (t.id, t.url.as_str(), token());
     let beyond = !t.prior.is_empty() || !t.later.is_empty();
     let app = window.app_handle().clone();
@@ -204,7 +212,7 @@ pub fn site(window: &Window, win: u32, t: &Tab, secret: bool, wake: Option<Strin
                 PageLoadEvent::Finished => post(move |l| l.page_finished(win, tab)),
             }
         });
-    if let Some(js) = wake {
+    for js in scripts {
         b = b.initialization_script(js);
     }
     if !spelling {

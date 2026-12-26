@@ -221,7 +221,7 @@ fn on_page(l: &mut Inti, win: u32, name: &str, a: &Value, tx: Reply) {
         }
         "profiles" => out = json!({ "all": profil::list(), "here": profil::here(), "supported": profil::supported() }),
         "profile-new" => out = new_profile(a),
-        "profile-open" => profil::launch(text(a)),
+        "profile-open" => profil::launch(text(a), None),
         "profile-delete" => out = json!(profil::delete(&l.app, text(a))),
         "bookmark-export" => return export(l, win, tx),
         "downloads" => out = json!(l.downloads_view(secret)),
@@ -429,7 +429,7 @@ fn import_from(l: &Inti, id: String, tx: Reply) {
 fn new_profile(a: &Value) -> Value {
     let id = profil::supported().then(|| profil::add(text(a))).flatten();
     if let Some(id) = &id {
-        profil::launch(id);
+        profil::launch(id, None);
     }
     json!(id)
 }

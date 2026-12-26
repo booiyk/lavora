@@ -78,6 +78,7 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             }
             super::macos_dialog::install(web(&v), win, tab);
             super::macos_sandi::install_passwords(web(&v), tab);
+            super::macos_kabar::install_notices(web(&v), tab);
         });
         apply(view);
     }

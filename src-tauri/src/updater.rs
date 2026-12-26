@@ -34,7 +34,7 @@ fn source() -> Option<(String, String)> {
 
 pub fn start(l: &mut Inti) {
     if source().is_none() {
-        l.update = UpdateState::Off { reason: "Versi ini dibuat tanpa alamat rilis, jadi pembaruan otomatis tidak aktif." };
+        l.update = UpdateState::Off { reason: "Versi ini dirakit tanpa pembaruan otomatis. Untuk memperbaruinya, pasang berkas Lavora yang baru." };
         return;
     }
     let quick = cfg!(feature = "uji");

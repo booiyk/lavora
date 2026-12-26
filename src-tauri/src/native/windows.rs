@@ -169,9 +169,14 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
                         args.NavigationId(&mut id)?;
                         eprintln!("muat tab {tab}: selesai {id} berhasil {} galat {}", flag(|b| args.IsSuccess(b)), status.0);
                     }
-                    if let (Some(core), Some(args)) = (core, args)
-                        && !flag(|b| args.IsSuccess(b))
-                    {
+                    let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
+                    if flag(|b| args.IsSuccess(b)) {
+                        // Alamat yang dibuka sekali lagi berjudul sama, sedangkan WebView2 hanya mengabarkan judul yang berubah.
+                        let mut text = PWSTR::null();
+                        core.DocumentTitle(&mut text)?;
+                        let title = take_pwstr(text);
+                        post(move |l| l.title_changed(win, tab, &title));
+                    } else {
                         let (mut status, mut id) = (COREWEBVIEW2_WEB_ERROR_STATUS::default(), 0);
                         args.WebErrorStatus(&mut status)?;
                         args.NavigationId(&mut id)?;
@@ -761,6 +766,15 @@ pub fn permissions(view: &Webview, done: Reply<Vec<Permission>>) {
 
 /// Kembalikan ke "tanyakan lagi".
 pub fn forget_permission(view: &Webview, kind: i32, origin: &str, done: Reply<()>) {
+    set_permission(view, kind, origin, COREWEBVIEW2_PERMISSION_STATE_DEFAULT, done);
+}
+
+#[cfg(feature = "uji")]
+pub fn allow_permission(view: &Webview, kind: i32, origin: &str, done: Reply<()>) {
+    set_permission(view, kind, origin, COREWEBVIEW2_PERMISSION_STATE_ALLOW, done);
+}
+
+fn set_permission(view: &Webview, kind: i32, origin: &str, state: COREWEBVIEW2_PERMISSION_STATE, done: Reply<()>) {
     let origin = HSTRING::from(origin);
     ask(view, move |v| -> Result<()> {
         let handler = SetPermissionStateCompletedHandler::create(Box::new(move |_| {
@@ -768,7 +782,7 @@ pub fn forget_permission(view: &Webview, kind: i32, origin: &str, done: Reply<()
             Ok(())
         }));
         // SAFETY: panggilan COM pada objek hidup.
-        unsafe { profile(&v)?.SetPermissionState(COREWEBVIEW2_PERMISSION_KIND(kind), &origin, COREWEBVIEW2_PERMISSION_STATE_DEFAULT, &handler) }
+        unsafe { profile(&v)?.SetPermissionState(COREWEBVIEW2_PERMISSION_KIND(kind), &origin, state, &handler) }
     });
 }
 

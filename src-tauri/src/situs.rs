@@ -71,6 +71,8 @@ impl Inti {
         let _ = self.db.forget_site(site);
         #[cfg(windows)]
         self.forget_permissions(win, site);
+        #[cfg(not(windows))]
+        self.spread_notices();
         self.tabs_of(site).for_each(|t| t.zoom = 1.0);
         for w in self.windows.iter().filter(|w| !w.secret).map(|w| w.id).collect::<Vec<_>>() {
             let shown: Vec<u32> = self.win(w).iter().flat_map(|w| [w.current(), w.partner()]).flatten().filter(|t| t.asleep()).map(|t| t.id).collect();

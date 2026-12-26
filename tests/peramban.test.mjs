@@ -283,6 +283,15 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
       assert.equal(t.url, web.url + '/kopi')
     }),
 
+    uji('membuka alamat yang sama sekali lagi tidak menghilangkan judulnya', {}, async (l) => {
+      for (let i = 0; i < 2; i++) {
+        await call(l, 'navigate', web.url + '/kopi')
+        await until('judul', async () => { const t = await l.tab(); return !t.loading && t.title === 'Kopi Gayo' })
+      }
+      await sleep(500)
+      assert.equal((await l.tab()).title, 'Kopi Gayo')
+    }),
+
     uji('unduhan', {}, async (l) => {
       await l.go(web.url + '/')
       for (let i = 1; i <= 2; i++) {
