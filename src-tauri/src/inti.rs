@@ -692,9 +692,13 @@ impl Inti {
             self.save_session();
         }
         self.session.frozen = true;
-        // Unduhan privat tidak dicatat, jadi sisanya tidak akan ditemukan lagi saat Lavora dibuka nanti.
+        // Unduhan yang terputus tidak bisa dilanjutkan nanti, dan sisanya bisa dikira berkas jadi.
+        let all = self.downloads(true);
+        for d in all.iter().filter(|d| d.state == "progress") {
+            native::steer(&d.url, &d.path, native::Steer::Cancel);
+        }
         #[cfg(target_os = "macos")]
-        crate::downloads::sweep(&self.private_downloads);
+        crate::downloads::sweep(&all);
     }
 
     /// Alamat dari aplikasi lain atau dari baris perintah.

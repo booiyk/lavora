@@ -79,11 +79,11 @@ impl Rest {
             return None;
         }
         let until = crate::db::now() + 15_000;
-        let note = if cfg!(feature = "uji") { "window.__lavora_bangun = [Date.now(), history.length, location.href, document.referrer, document.readyState]" } else { "" };
+        // Saat skrip ini berjalan, WebView2 masih menghitung halaman kosong pembukanya. Tautan di sana dikenali dari perujuknya.
+        let moved_on = if cfg!(windows) { "history.length > 2 || document.referrer" } else { "history.length > 1" };
         Some(format!(
             "(() => {{
-              {note}
-              if (Date.now() > {until} || history.length > 1 || location.origin !== {origin}) return;
+              if (Date.now() > {until} || {moved_on} || location.origin !== {origin}) return;
               const store = {store}, x = {x}, y = {y};
               try {{ if (store && !sessionStorage.length) for (const [k, v] of Object.entries(JSON.parse(store))) sessionStorage.setItem(k, v) }} catch {{}}
               if (!x && !y) return;

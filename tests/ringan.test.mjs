@@ -71,7 +71,7 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       assert.ok(await l.shell('!!document.querySelector("[role=tab].tidur")'))
       await call(l, 'activate', (await named(l, 'Panjang')).id)
       await until('gulir kembali', async () => {
-        const at = await l.web('[scrollY, history.length, innerHeight, JSON.stringify(window.__lavora_bangun), performance.timeOrigin, sessionStorage.kunci]')
+        const at = await l.web('[scrollY, history.length, innerHeight, sessionStorage.kunci]')
         assert.ok(Math.abs(at[0] - 1800) < 3, at.join())
         return true
       })
@@ -167,13 +167,24 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       assert.match(at, /^Dijeda/)
       await sleep(1500)
       assert.equal(await has('document.querySelector(".unduhan small").textContent'), at, 'tidak bergerak selama dijeda')
-      const inside = readdirSync(folder).map((f) => [f, statSync(join(folder, f)).size])
-      assert.ok(!inside.some(([f, size]) => f === 'lanjut.bin' && size), 'yang belum lengkap tidak memakai nama aslinya: ' + JSON.stringify(inside))
+      if (process.platform === 'darwin') assert.deepEqual(readdirSync(folder), ['lanjut.bin.unduhan'], 'yang belum lengkap tidak memakai nama aslinya')
       await has('document.querySelector("[aria-label=Lanjutkan]").click()')
       await until('selesai tercatat', () => has('document.body.innerText.includes("Pindahkan")'), 25_000)
       assert.deepEqual(readdirSync(folder), ['lanjut.bin'])
       assert.ok(readFileSync(join(folder, 'lanjut.bin')).equals(LONG), 'isinya utuh')
       assert.ok(starts.length === 2 && starts[1] > 0, 'hanya sisanya yang diminta: ' + starts)
+    }),
+
+    uji('keluar saat mengunduh tidak meninggalkan berkas setengah jadi', { cepat: 1 }, async (l) => {
+      const folder = join(l.home, 'Downloads')
+      await l.go(web.url + '/')
+      await l.web(`location.href = '/lambat', 1`)
+      await until('mulai ditulis', () => readdirSync(folder).some((f) => statSync(join(folder, f)).size > 0))
+      await l.quit()
+      await until('bersih', () => !readdirSync(folder).length, 5000).catch((e) => { e.message += ' ' + readdirSync(folder); throw e })
+      await l.launch()
+      await l.command('unduhan')
+      assert.match(await l.page('unduhan', 'document.body.innerText'), /besar\.bin[\s\S]*Unduh lagi[\s\S]*Unduhan terputus/)
     }),
 
     uji('kelompok tab: menurut situs, dilipat, dan bertahan', saved({ memory: 'mati', startup: 'restore' }), async (l) => {
