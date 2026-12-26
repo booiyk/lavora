@@ -7,11 +7,11 @@ use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSSecureTextField, NSTextField, NSView};
 use objc2_foundation::{
-    NSError, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic,
+    NSError, NSHTTPURLResponse, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic,
     NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLAuthenticationMethodServerTrust, NSURLCredential, NSURLCredentialPersistence, NSURLErrorFailingURLErrorKey, NSURLSessionAuthChallengeDisposition,
 };
 use objc2_security::{SecCertificate, SecTrust};
-use objc2_web_kit::{WKDownload, WKFrameInfo, WKMediaCaptureType, WKPermissionDecision, WKSecurityOrigin, WKWebView};
+use objc2_web_kit::{WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigationResponse, WKNavigationResponsePolicy, WKPermissionDecision, WKSecurityOrigin, WKWebView};
 use crate::inti::post;
 use crate::{sertifikat, tanya, web};
 use objc2::rc::Weak;
@@ -29,12 +29,15 @@ type Media = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKWebView, &WKSecurit
 type Location = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKWebView, &WKSecurityOrigin, &WKFrameInfo, &DynBlock<dyn Fn(WKPermissionDecision)>);
 type Became = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKWebView, &AnyObject, &WKDownload);
 type Failed = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKWebView, *mut AnyObject, &NSError);
+type Decided = unsafe extern "C-unwind" fn(&AnyObject, Sel, &WKWebView, &WKNavigationResponse, &DynBlock<dyn Fn(WKNavigationResponsePolicy)>);
 
 thread_local! {
     /// Jendela dan tab milik tiap webview. Pop-up tidak ada di sini karena tidak punya bilah sisi untuk bertanya.
     static TABS: RefCell<Vec<(Weak<WKWebView>, u32, u32)>> = const { RefCell::new(vec![]) };
     /// Metode asli Wry untuk navigasi yang menjadi unduhan: dari tautan dan dari jawaban server.
     static BECAME: Cell<[Option<Became>; 2]> = const { Cell::new([None, None]) };
+    /// Metode asli Wry untuk jawaban server.
+    static DECIDED: Cell<Option<Decided>> = const { Cell::new(None) };
 }
 
 unsafe extern "C-unwind" fn became(this: &AnyObject, sel: Sel, v: &WKWebView, cause: &AnyObject, d: &WKDownload) {
@@ -46,11 +49,23 @@ unsafe extern "C-unwind" fn became(this: &AnyObject, sel: Sel, v: &WKWebView, ca
     super::macos_unduhan::download_started(Retained::from(d));
 }
 
-/// Sisipkan pencatatan unduhan tanpa mengubah perilaku Wry. Kelasnya dipakai bersama, jadi cukup sekali.
+/// Jawaban tanpa isi (204 dan 205) tidak mengganti halaman yang sedang tampil. WebKit di macOS 15 menggantinya dengan halaman kosong.
+unsafe extern "C-unwind" fn decided(this: &AnyObject, sel: Sel, v: &WKWebView, r: &WKNavigationResponse, done: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>) {
+    // SAFETY: pembacaan properti di utas utama.
+    if unsafe { r.response() }.downcast_ref::<NSHTTPURLResponse>().is_some_and(|r| matches!(r.statusCode(), 204 | 205)) {
+        return done.call((WKNavigationResponsePolicy::Cancel,));
+    }
+    if let Some(original) = DECIDED.get() {
+        // SAFETY: metode asli dipanggil dengan argumen yang persis sama.
+        unsafe { original(this, sel, v, r, done) };
+    }
+}
+
+/// Sisipkan pencatatan unduhan dan jawaban tanpa isi tanpa mengubah perilaku Wry. Kelasnya dipakai bersama, jadi cukup sekali.
 ///
 /// # Safety
 /// `target` harus delegasi navigasi milik Wry.
-unsafe fn watch_downloads(target: &AnyObject) {
+unsafe fn watch_responses(target: &AnyObject) {
     if BECAME.get()[1].is_some() {
         return;
     }
@@ -63,6 +78,12 @@ unsafe fn watch_downloads(target: &AnyObject) {
         }
     };
     BECAME.set([swap(sel!(webView:navigationAction:didBecomeDownload:)), swap(sel!(webView:navigationResponse:didBecomeDownload:))]);
+    // SAFETY: tanda tangannya sama dengan metode yang digantikan.
+    unsafe {
+        let s = sel!(webView:decidePolicyForNavigationResponse:decisionHandler:);
+        let old = objc2::ffi::class_replaceMethod(class, s, std::mem::transmute::<Decided, Imp>(decided), c"v@:@@@?".as_ptr());
+        DECIDED.set(old.map(|i| std::mem::transmute::<Imp, Decided>(i)));
+    }
 }
 
 /// Nama situs seperti tertulis di sebuah alamat; IPv6 memakai kurung siku.
@@ -168,7 +189,7 @@ pub fn install(view: &WKWebView, win: u32, tab: u32) {
             view.setUIDelegate(Some(&d));
         }
         if let Some(d) = view.navigationDelegate() {
-            watch_downloads(d.as_ref());
+            watch_responses(d.as_ref());
             add(d.as_ref(), sel!(webView:didReceiveAuthenticationChallenge:completionHandler:), std::mem::transmute::<Challenge, Imp>(challenge), c"v@:@@@?");
             add(d.as_ref(), sel!(webView:didFailProvisionalNavigation:withError:), std::mem::transmute::<Failed, Imp>(load_failed), c"v@:@@@");
             view.setNavigationDelegate(None);

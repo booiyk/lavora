@@ -29,6 +29,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev xvfb openbox xdotool dbus-x11 imagemagick xterm
+      - if: runner.os == 'macOS'
+        # macOS 15 tidak mengenal *.localhost, alamat yang dipakai uji pemblokir iklan.
+        run: echo '127.0.0.1 iklan-uji.localhost' | sudo tee -a /etc/hosts
       - run: npm ci
       - run: node scripts/rilis.mjs periksa
       - run: npm run typecheck

@@ -5,8 +5,9 @@ import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createSecureServer } from 'node:https'
+import { lookup } from 'node:dns/promises'
 import { connect } from 'node:net'
-import { tmpdir } from 'node:os'
+import { release, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -98,7 +99,8 @@ function bundle() {
   const app = join(dirname(BIN), 'Lavora Uji.app', 'Contents')
   mkdirSync(join(app, 'MacOS'), { recursive: true })
   const info = { CFBundleIdentifier: 'id.lavora.browser.uji', CFBundleExecutable: 'lavora', CFBundleName: 'Lavora Uji', CFBundlePackageType: 'APPL', CFBundleVersion: '1' }
-  writeFileSync(join(app, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>${Object.entries(info).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('')}</dict></plist>`)
+  const own = Object.entries(info).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('')
+  writeFileSync(join(app, 'Info.plist'), readFileSync(new URL('../src-tauri/Info.plist', import.meta.url), 'utf8').replace('<dict>', '<dict>' + own))
   copyFileSync(BIN, join(app, 'MacOS', 'lavora'))
   execFileSync('codesign', ['--force', '--sign', '-', dirname(app)], { stdio: 'ignore' })
   return (bundled = join(app, 'MacOS', 'lavora'))
@@ -143,14 +145,17 @@ export class Lavora {
     return l
   }
 
-  async launch(args = []) {
+  /** `clicked`: alamatnya diklik di aplikasi lain. Di Mac alamat itu datang sebagai peristiwa ke paket .app, bukan lewat baris perintah. */
+  async launch(args = [], clicked) {
     this.log = ''
     // Bus sendiri, supaya beberapa uji serentak tidak saling dianggap peluncuran kedua.
     const bus = join(this.home, 'bus')
     const stdio = ['ignore', 'pipe', 'pipe']
     this.p = linux
       ? spawn('dbus-run-session', ['--', 'sh', '-c', 'echo "$DBUS_SESSION_BUS_ADDRESS" > "$0"; exec "$@"', bus, this.bin, ...args], { env: this.env, stdio, detached: true })
-      : spawn(this.bin, args, { env: this.env, stdio })
+      : clicked && process.platform === 'darwin'
+        ? spawn('open', ['-W', '-a', dirname(dirname(dirname(this.bin))), '--env', `LAVORA_UJI_PORT=${this.port}`, '--env', `LAVORA_UJI_DATA=${this.data}`, ...args], { env: this.env, stdio })
+        : spawn(this.bin, args, { env: this.env, stdio })
     for (const s of [this.p.stdout, this.p.stderr]) s.on('data', (d) => (this.log += d))
     this.exited = new Promise((ok) => this.p.on('exit', (code, signal) => {
       // Kode kerusakan di Windows baru terbaca dalam heksadesimal, misalnya c0000005.
@@ -242,6 +247,15 @@ export class Lavora {
 
   /** Gerakan jari hanya bisa ditiru lewat jalan uji milik WebView2 dan WKWebView. */
   needsTouch() { if (linux) throw new NoInput('perlu papan sentuh buatan') }
+  /** Tiruan geseran bawaan baru ada di WebKit milik macOS 26 (Darwin 25). */
+  needsSwipe() {
+    this.needsTouch()
+    if (process.platform === 'darwin' && parseInt(release()) < 25) throw new NoInput('WebKit di sini belum bisa meniru geseran')
+  }
+  /** macOS 15 tidak mengenal *.localhost. Tanpa alamatnya, iklan yang tidak tampil bukan bukti pemblokirnya bekerja. */
+  async needsAds() {
+    if (process.platform === 'darwin') await lookup('iklan-uji.localhost').catch(() => { throw new NoInput('tambahkan "127.0.0.1 iklan-uji.localhost" ke /etc/hosts') })
+  }
   /** WebView2 menampilkan notifikasi dan menanyakan izinnya sendiri. */
   needsNotices() { if (process.platform === 'win32') throw new NoInput('notifikasinya milik WebView2') }
   /** Hanya WebKit di Mac yang memberi tahu ukuran jendela yang diminta situs. */

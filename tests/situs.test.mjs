@@ -153,7 +153,7 @@ test('situs', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) 
     }),
 
     uji('geser dua jari untuk kembali', {}, async (l) => {
-      l.needsTouch()
+      l.needsSwipe()
       await l.go(web.url + '/')
       await l.go(web.url + '/satu')
       if (process.platform === 'win32') {

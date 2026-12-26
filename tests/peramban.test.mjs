@@ -414,6 +414,30 @@ test('peramban', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (
       await l.second(web.url + '/kopi')
       await until('tab dari luar', async () => (await l.tab()).title === 'Kopi Gayo')
       assert.equal((await l.windows()).length, 1)
+    }),
+
+    uji('alamat dari aplikasi lain mengisi tab baru yang belum dipakai', {}, async (l) => {
+      const tabs = async () => (await l.state()).tabs.map((t) => t.url)
+      const outside = async (path, title) => {
+        await l.second(web.url + path)
+        await until(title, async () => (await l.tab()).title === title)
+      }
+      assert.deepEqual(await tabs(), ['lavora://tab-baru/'])
+      await outside('/kopi', 'Kopi Gayo')
+      assert.deepEqual(await tabs(), [web.url + '/kopi'], 'tidak ada tab kosong yang tertinggal')
+      await outside('/kue', 'Kue')
+      assert.deepEqual(await tabs(), [web.url + '/kopi', web.url + '/kue'], 'halaman yang sedang dibaca tidak diganti')
+      await l.command('tab-baru')
+      await outside('/kopi', 'Kopi Gayo')
+      assert.equal((await tabs()).length, 4, 'tab baru yang dibuka sendiri di antara tab lain dibiarkan')
+    }),
+
+    uji('tautan yang diklik selagi Lavora belum berjalan', { app: true }, async (l) => {
+      await l.quit()
+      await l.launch([web.url + '/kopi'], true)
+      await until('situsnya tampil', async () => (await l.tab()).title === 'Kopi Gayo')
+      assert.deepEqual((await l.state()).tabs.map((t) => t.url), [web.url + '/kopi'])
+      assert.equal((await l.windows()).length, 1)
     })
   ])
 })

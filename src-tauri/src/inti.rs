@@ -13,15 +13,19 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 use tauri::webview::Color;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Rect, Theme, Webview, Window, WindowEvent};
 
 type Job = Box<dyn FnOnce(&mut Inti) + Send>;
 
-static QUEUE: OnceLock<Sender<Job>> = OnceLock::new();
+/// Sudah menerima pekerjaan sebelum `start`. macOS 15 mengirim alamat yang diklik di aplikasi lain sebelum Lavora siap.
+static QUEUE: LazyLock<(Sender<Job>, Mutex<Option<Receiver<Job>>>)> = LazyLock::new(|| {
+    let (tx, rx) = channel();
+    (tx, Mutex::new(Some(rx)))
+});
 thread_local! {
     static INTI: RefCell<Option<Inti>> = const { RefCell::new(None) };
     static LATER: RefCell<VecDeque<Job>> = const { RefCell::new(VecDeque::new()) };
@@ -33,9 +37,7 @@ const RAIL: u32 = if cfg!(target_os = "macos") { 80 } else { 60 };
 /// Jalankan pekerjaan di utas utama setelah peristiwa yang sedang berlangsung selesai.
 /// Membuat webview dari dalam peristiwa WebView2 akan macet, jadi semua callback lewat sini.
 pub fn post(job: impl FnOnce(&mut Inti) + Send + 'static) {
-    if let Some(q) = QUEUE.get() {
-        let _ = q.send(Box::new(job));
-    }
+    let _ = QUEUE.0.send(Box::new(job));
 }
 
 /// Hanya dari utas utama. Bila keadaan sedang dipakai, pekerjaan ditunda sampai pemakainya selesai.
@@ -59,12 +61,12 @@ pub fn run(job: Job) {
     }
 }
 
-pub fn start(app: AppHandle, inti: Inti) {
-    let (tx, rx) = channel::<Job>();
-    let _ = QUEUE.set(tx);
+/// `first` mendahului pekerjaan yang sudah menunggu.
+pub fn start(app: AppHandle, inti: Inti, first: impl FnOnce(&mut Inti) + Send + 'static) {
     INTI.with(|c| *c.borrow_mut() = Some(inti));
+    let Some(rx) = QUEUE.1.lock().unwrap().take() else { return };
     std::thread::spawn(move || {
-        for job in rx {
+        for job in std::iter::once(Box::new(first) as Job).chain(rx) {
             if app.run_on_main_thread(move || run(job)).is_err() {
                 break;
             }
@@ -799,12 +801,19 @@ impl Inti {
 
     /// Alamat dari aplikasi lain atau dari baris perintah.
     pub fn open_outside(&mut self, urls: &[String]) {
-        let Some(id) = self.windows.iter().rev().find(|w| !w.secret).map(|w| w.id) else {
+        let Some(w) = self.windows.iter().rev().find(|w| !w.secret) else {
             self.open_window(false, None, urls);
             return;
         };
-        for u in urls {
-            self.open(id, u, false, None);
+        let id = w.id;
+        // Tab baru yang tampil sendirian belum dipakai. Alamatnya dibuka di situ, supaya tidak ada tab kosong yang tertinggal.
+        let blank = w.on_start() && w.tabs.iter().filter(|t| !t.pinned).map(|t| t.id).eq([w.active]);
+        for (i, u) in urls.iter().enumerate() {
+            if blank && i == 0 {
+                self.go(id, u, false);
+            } else {
+                self.open(id, u, false, None);
+            }
         }
         if let Some(w) = self.win(id) {
             let _ = w.window.unminimize();

@@ -25,6 +25,7 @@ Akibatnya situs bisa tampil sedikit berbeda di Mac dan Windows, dan beberapa fit
 - Pesan gagal muat digambar oleh bilah, yang melebar memenuhi jendela.
 - Kegagalan memuat dibaca langsung dari mesin webnya, karena Tauri tidak meneruskannya. Bila sebabnya tidak jelas, Lavora memeriksanya sendiri (`web::diagnose`).
 - Alamat yang diminta langsung tampil di bilah, tetapi yang masih terlihat diingat (`Shown`). Bila permintaannya dihentikan atau ternyata unduhan, alamat dan judul lama kembali.
+- Alamat yang diklik di aplikasi lain datang sebelum Lavora siap di macOS 15, dan sesudahnya di macOS 26. Karena itu antrean pekerjaan di `inti.rs` sudah menerima sebelum `start`, dan `start` mendahulukan pembukaan jendela.
 - Dialog `alert`, `confirm`, `prompt`, dan masuk HTTP di Mac disediakan sendiri (`native/macos_dialog.rs`), karena wry tidak menyediakannya.
 
 ## Dua halaman
@@ -96,6 +97,7 @@ WebView2 menampilkan notifikasi sendiri. WebKit tidak, jadi `notifikasi.js` meng
 
 - Pesan dari halaman tidak dipercaya. Asalnya disebutkan oleh WebKit, dan izinnya diperiksa lagi di Rust untuk tiap notifikasi.
 - `Notification.permission` dibaca situs tanpa menunggu, jadi jawabannya harus sudah ada sebelum skrip situs berjalan. Situs hanya bisa membaca jawaban untuk dirinya sendiri.
+- macOS menanyakan izinnya hanya untuk paket `.app` yang bertanda tangan. Tanda tangan sendiri (`signingIdentity: "-"`) sudah cukup. Yang sudah dicoba: dari folder Aplikasi macOS bertanya, dari `/tmp` permintaannya ditolak tanpa bertanya.
 - Tidak ada layanan pendorong. Notifikasi hanya datang selama situsnya terbuka di sebuah tab.
 - Jendela privat tidak pernah menampilkan notifikasi, karena isinya tertinggal di Pusat Notifikasi.
 - Semua profil memakai satu nama aplikasi di macOS. Kunci tiap notifikasi memuat profilnya, sehingga klik diteruskan ke Lavora milik profil itu.

@@ -129,9 +129,8 @@ fn setup(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     menu::refresh(&handle);
     #[cfg(target_os = "macos")]
     native::watch_quit();
-    inti::start(handle.clone(), Inti::new(handle, db, settings, session));
     let urls = web_urls(std::env::args().skip(1));
-    post(move |l| {
+    inti::start(handle.clone(), Inti::new(handle, db, settings, session), move |l| {
         l.apply_theme();
         native::configure(&l.app, &l.settings.value.options());
         l.spread_settings();

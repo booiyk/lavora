@@ -133,6 +133,7 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
     }),
 
     uji('iklan diblokir, dengan pengecualian per situs', { cepat: 1 }, async (l) => {
+      await l.needsAds()
       await l.go(web.url + '/beriklan')
       await until('diblokir', async () => (await l.tab()).title === 'Iklan diblokir')
       assert.equal(ads, 0, 'permintaannya tidak pernah sampai')
@@ -144,6 +145,7 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
     }),
 
     uji('iklan di dalam bingkai situs lain ikut diblokir', { cepat: 1 }, async (l) => {
+      await l.needsAds()
       await l.go(web.url + '/berbingkai')
       assert.equal(await until('isi bingkai', () => l.web('window.isi ?? null')), 'diblokir')
       await sleep(300)
