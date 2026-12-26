@@ -6,6 +6,10 @@ on:
   workflow_call:
 permissions:
   contents: read
+# Dorongan baru menggantikan uji yang belum selesai; uji untuk rilis punya kelompok sendiri.
+concurrency:
+  group: uji-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   uji:
     strategy:
@@ -40,8 +44,8 @@ jobs:
         if: failure() && runner.os == 'macOS'
         run: |
           for f in ~/Library/Logs/DiagnosticReports/lavora*.ips; do [ -e "$f" ] || continue; echo "== $f"; head -c 14000 "$f"; done
-      # Di Mac dan Windows hanya satu Lavora yang boleh berjalan, jadi ujinya bergantian. Sementara ini hanya untuk
-      # mencari yang belum beres di sana: uji yang memakai tetikus buatan pasti gagal, karena itu hanya ada di Linux.
+      # Di Mac dan Windows hanya satu Lavora yang boleh berjalan, jadi ujinya bergantian, dan uji yang butuh tetikus
+      # buatan dilewati. Sementara ini belum menggagalkan apa pun, sampai jelas mana yang memang rusak di sana.
       - name: Uji lengkap di Mac dan Windows
         if: runner.os != 'Linux'
         continue-on-error: true

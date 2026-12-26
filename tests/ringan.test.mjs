@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Lavora, site, sleep, until } from './bantu.mjs'
+import { site, sleep, until, use } from './bantu.mjs'
 
 const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
 let web
@@ -36,10 +36,7 @@ const open = async (l, path, base = web.url) => { await l.command('tab-baru'); r
 const asleep = (l, title) => until(title + ' tidur', async () => (await named(l, title)).asleep)
 
 test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) => {
-  const uji = (name, { cepat = 60, ...options }, run) => t.test(name, { timeout: 60_000 }, async () => {
-    const l = await Lavora.start({ env: { LAVORA_UJI_CEPAT: String(cepat) }, ...options })
-    try { await run(l) } catch (e) { e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n'); throw e } finally { await l.stop() }
-  })
+  const uji = (name, { cepat = 60, ...options }, run) => t.test(name, { timeout: 60_000 }, (t) => use(t, { env: { LAVORA_UJI_CEPAT: String(cepat) }, ...options }, run))
   const saved = (more) => ({ settings: { onboarded: true, ...more } })
   await Promise.all([
     uji('tab tidur lalu bangun di tempat semula', saved({ memory: 'hemat' }), async (l) => {

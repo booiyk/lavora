@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
-import { Lavora, site, sleep, until } from './bantu.mjs'
+import { site, sleep, until, use } from './bantu.mjs'
 
 const page = (title, body) => `<!doctype html><title>${title}</title><style>input,button{display:block;width:260px;height:32px;margin:8px 0}</style>${body}`
 const form = '<form action="/masuk" method="post"><input id="n" name="n" autocomplete="username"><input id="s" name="s" type="password"><button id="b">Masuk</button></form>'
@@ -56,10 +56,7 @@ const fill = async (l) => {
 }
 
 test('kata sandi dan izin', { skip: process.platform !== 'linux', concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) => {
-  const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, async () => {
-    const l = await Lavora.start(options)
-    try { await run(l) } catch (e) { e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n'); throw e } finally { await l.stop() }
-  })
+  const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, (t) => use(t, options, run))
   await Promise.all([
     uji('simpan, isi, perbarui, dan hapus', {}, async (l) => {
       await login(l, '/', 'budi', 'Rahasia-1')

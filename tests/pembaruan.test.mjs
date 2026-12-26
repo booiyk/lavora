@@ -5,12 +5,13 @@ import { randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { after, before, test } from 'node:test'
 import { Lavora, site, until } from './bantu.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'lavora-kunci-'))
-const cli = new URL('../node_modules/.bin/tauri', import.meta.url).pathname
-const signer = (...args) => execFileSync(cli, ['signer', ...args], { stdio: 'pipe', env: { ...process.env, CI: 'true' } })
+const cli = fileURLToPath(new URL('../node_modules/@tauri-apps/cli/tauri.js', import.meta.url))
+const signer = (...args) => execFileSync(process.execPath, [cli, 'signer', ...args], { stdio: 'pipe', env: { ...process.env, CI: 'true' } })
 const bytes = randomBytes(300_000)
 const sign = (name, version) => {
   writeFileSync(join(dir, name), bytes)
@@ -29,7 +30,8 @@ async function run({ version = '9.0.0-beta.1', served = bytes, sig = signature }
     '/latest.json': (_q, res) => {
       const update = { url: server.url + '/paket', signature: sig }
       res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ version, platforms: { 'linux-x86_64': update, 'linux-aarch64': update } }))
+      const systems = ['linux', 'darwin', 'windows'].flatMap((s) => [s + '-x86_64', s + '-aarch64'])
+      res.end(JSON.stringify({ version, platforms: Object.fromEntries(systems.map((s) => [s, update])) }))
     },
     '/paket': (_q, res) => { res.writeHead(200, { 'content-length': served.length }); res.end(served) }
   })
@@ -45,7 +47,7 @@ test('pembaruan', { concurrency: 4 }, async (t) => {
       assert.equal((await is('ready')).version, '9.0.0-beta.1')
       await until('tombol di bilah sisi', () => l.shell('document.querySelector(".pasang:not([hidden])")?.textContent === "Mulai ulang ke versi 9.0.0-beta.1"'))
       await l.command('tentang')
-      assert.match(await l.page('tentang', 'document.querySelector("[data-pembaruan]").textContent'), /siap dipasang/)
+      await until('kabar di halaman Tentang', async () => /siap dipasang/.test(await l.page('tentang', 'document.querySelector("[data-pembaruan]")?.textContent')))
     })),
     t.test('berkas yang diubah di jalan ditolak', () => run({ served: Buffer.concat([bytes.subarray(0, -1), Buffer.from([bytes.at(-1) ^ 1])]) }, async (is) => {
       assert.match((await is('error')).message, /tidak lolos pemeriksaan keaslian/)

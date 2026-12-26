@@ -18,16 +18,29 @@ let counter = (process.pid % 80) * 50
 // Semua situs uji ada di komputer ini, jadi proksi hanya mengaburkan sebab kegagalan.
 const withoutProxy = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k)))
 
+/** Mac dan Windows tidak punya tetikus dan papan ketik buatan seperti xdotool di layar maya Linux. */
+class NoInput extends Error {}
+
 export async function until(what, run, ms = 15_000) {
   const end = Date.now() + ms
   let last
   while (Date.now() < end) {
-    try { last = await run() } catch (e) { last = String(e) }
+    try { last = await run() } catch (e) { if (e instanceof NoInput) throw e; last = String(e) }
     if (last && typeof last !== 'string') return last
     if (typeof last === 'string' && !last.startsWith('Error')) return last
     await sleep(60)
   }
   throw new Error(`Terlalu lama menunggu: ${what} (terakhir: ${JSON.stringify(last)})`)
+}
+
+/** Satu uji: Lavora dibuka, dipakai, lalu ditutup. Yang butuh tetikus buatan berhenti di titik itu dan tercatat dilewati. */
+export async function use(t, options, run) {
+  const l = await Lavora.start(options)
+  try { await run(l) } catch (e) {
+    if (e instanceof NoInput) return t.skip(e.message)
+    e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n')
+    throw e
+  } finally { await l.stop() }
 }
 
 /** Situs kecil untuk uji: { '/jalur': 'html' | (req, res) => void }. */
@@ -155,7 +168,7 @@ export class Lavora {
 
   /** Jalankan Lavora sekali lagi pada bus yang sama, seperti mengeklik tautan di aplikasi lain. */
   async second(...args) {
-    const env = { ...this.env, LAVORA_UJI_PORT: '', DBUS_SESSION_BUS_ADDRESS: readFileSync(join(this.home, 'bus'), 'utf8').trim() }
+    const env = { ...this.env, LAVORA_UJI_PORT: '', ...(linux && { DBUS_SESSION_BUS_ADDRESS: readFileSync(join(this.home, 'bus'), 'utf8').trim() }) }
     return new Promise((ok) => spawn(BIN, args, { env, stdio: 'ignore' }).on('exit', ok))
   }
   /** Sudut kiri atas isi jendela di layar; bingkai pengelola jendela tidak ikut dihitung. */
@@ -166,7 +179,11 @@ export class Lavora {
     return { x: Number(g.X), y: Number(g.Y) }
   }
 
-  x11(...args) { return execFileSync('xdotool', args.map(String), { env: this.env }).toString().trim() }
+  needsInput() { if (!linux || process.env.UJI_TANPA_MASUKAN) throw new NoInput('perlu tetikus dan papan ketik buatan') }
+  x11(...args) {
+    this.needsInput()
+    return execFileSync('xdotool', args.map(String), { env: this.env }).toString().trim()
+  }
   key(...keys) { this.x11('key', '--clearmodifiers', ...keys) }
   type(text) { this.x11('type', '--delay', '12', text) }
   click(x, y, button = 1) { this.x11('mousemove', Math.round(x), Math.round(y), 'click', button) }

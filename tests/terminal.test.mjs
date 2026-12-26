@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
-import { Lavora, site, sleep, until } from './bantu.mjs'
+import { site, sleep, until, use } from './bantu.mjs'
 
 const web = {}
 before(async () => { Object.assign(web, await site({
@@ -12,21 +12,47 @@ before(async () => { Object.assign(web, await site({
 })) })
 after(() => web.close())
 
-const uji = (name, run) => test(name, { timeout: 90_000 }, async () => {
-  const l = await Lavora.start({ env: { SHELL: '/bin/bash' } })
-  try { await run(l) } catch (e) { l.shot?.(`/tmp/lavora-gagal-${name.replace(/\W+/g, '-')}.png`); throw e } finally { await l.stop() }
-})
+const uji = (name, run) => test(name, { timeout: 90_000 }, (t) => use(t, { env: { SHELL: '/bin/bash' } }, run))
 const screen = (l) => l.page('terminal', '[...document.querySelectorAll(".xterm-rows > div")].map(r => r.textContent.replace(/\\u00a0/g, " ").trimEnd()).join("\\n")')
 const sees = (l, what) => until(`tulisan ${what}`, async () => { const t = await screen(l); return (what instanceof RegExp ? what.test(t) : t.includes(what)) && { t } })
 const start = async (l) => {
+  l.needsInput()
   await l.command('terminal')
   await until('halaman terminal', async () => (await l.tab()).page === 'terminal')
   await sees(l, /[$#] *$/m)
   await until('fokus', () => l.page('terminal', 'document.hasFocus() && document.activeElement.classList.contains("xterm-helper-textarea")'))
 }
 const run = (l, text) => { l.type(text); l.key('Return') }
+/** Tanpa papan ketik buatan: teksnya masuk lewat kolom masukan terminal, seperti dari papan ketik layar. */
+const send = (l, text) => l.page('terminal', `document.querySelector('.xterm-helper-textarea').dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: ${JSON.stringify(text)} }))`)
+const windows = process.platform === 'win32'
 
 describe('terminal', { concurrency: Number(process.env.UJI_SERENTAK || 2) }, () => {
+  uji('shell bawaan sistem ini', async (l) => {
+    await l.go(web.url + '/')
+    await l.command('terminal')
+    await until('halaman terminal', async () => (await l.tab()).page === 'terminal')
+    const ready = () => until('siap menerima perintah', async () => /[$#%>] *$/.test((await screen(l)).trimEnd()), 40_000)
+    await ready()
+    await send(l, windows ? 'echo "a$(6*7)b $env:TERM_PROGRAM"\r' : 'echo a$((6*7))b $TERM_PROGRAM\r')
+    await sees(l, /^a42b Lavora$/m)
+    // Ukuran yang dilihat shell sama dengan yang tampil.
+    await send(l, windows ? 'echo "ukuran $($Host.UI.RawUI.WindowSize.Height)"\r' : 'echo ukuran $(stty size)\r')
+    const { t } = await sees(l, /^ukuran \d+/m)
+    assert.equal(Number(/^ukuran (\d+)/m.exec(t)[1]), await l.page('terminal', 'document.querySelectorAll(".xterm-rows > div").length'))
+    assert.equal(await l.page('terminal', '(e => e.offsetWidth - e.clientWidth)(document.querySelector(".xterm-viewport"))'), 0, 'tidak ada bilah gulir kedua')
+    // Ctrl+C menghentikan program, dan `exit` menutup tabnya.
+    await ready()
+    await send(l, windows ? 'Start-Sleep 60\r' : 'sleep 60\r')
+    await sleep(700)
+    await send(l, '\x03')
+    await ready()
+    await send(l, 'echo lanjut\r')
+    await sees(l, /^lanjut$/m)
+    await send(l, 'exit\r')
+    await until('tab tertutup', async () => (await l.state()).tabs.every((t) => t.page !== 'terminal'))
+  })
+
   uji('mengetik, ukuran, dan tombol milik shell', async (l) => {
     await l.go(web.url + '/')
     await start(l)

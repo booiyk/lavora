@@ -85,7 +85,7 @@ try {
     await l.web(ABILITIES)
     report.kemampuan = await until('kemampuan', () => l.web('window.lavoraKemampuan ?? false'))
   })
-  for (const [cmd, name] of [['pengaturan', '3-pengaturan'], ['terminal', '4-terminal']]) {
+  for (const [cmd, name] of [['pengaturan', '3-pengaturan'], ['terminal', '4-terminal'], ['ciutkan', '5-ringkas']]) {
     await attempt(cmd, () => l.command(cmd))
     await sleep(2500)
     await shot(l, name)

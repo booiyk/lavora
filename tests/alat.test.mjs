@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
-import { Lavora, site, sleep, until } from './bantu.mjs'
+import { Lavora, site, sleep, until, use } from './bantu.mjs'
 
 const page = (title, body = '') => `<!doctype html><title>${title}</title><h1>${title}</h1>${body}`
 const paragraph = 'Kabut turun perlahan di lereng kawah, dan para penambang belerang mulai berjalan naik sebelum matahari terbit. '.repeat(4)
@@ -40,10 +40,7 @@ const shown = async (l, win) => (await l.views()).filter((v) => /^(web|dalam)-/.
 const png = (file) => { const b = readFileSync(file); return [b.readUInt32BE(16), b.readUInt32BE(20)] }
 
 test('alat', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) => {
-  const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, async () => {
-    const l = await Lavora.start(options)
-    try { await run(l) } catch (e) { e.message += '\n' + l.log.split('\n').filter((x) => !/dbus|^$/.test(x)).join('\n'); throw e } finally { await l.stop() }
-  })
+  const uji = (name, options, run) => t.test(name, { timeout: 60_000 }, (t) => use(t, options, run))
   await Promise.all([
     uji('dua halaman berdampingan', {}, async (l) => {
       await l.go(web.url + '/satu')
