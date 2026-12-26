@@ -1,0 +1,107 @@
+// Potret Lavora di komputer sungguhan: gambar layar, situs nyata, kemampuan mesin web, dan memori.
+// Bukan uji lulus atau gagal, melainkan bahan untuk dilihat orang sebelum merilis.
+//   node tests/potret.mjs [folder hasil]
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { Lavora, site, sleep, until } from './bantu.mjs'
+
+const out = resolve(process.argv[2] ?? 'potret')
+mkdirSync(out, { recursive: true })
+const system = process.platform
+const report = { sistem: system, situs: [], kemampuan: null, memori: {}, galat: [] }
+const attempt = async (what, run) => { try { return await run() } catch (e) { report.galat.push(`${what}: ${e.message.split('\n')[0]}`) } }
+const powershell = (script) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]).toString()
+
+const shot = (l, name) => attempt('potret ' + name, () => {
+  const file = join(out, name + '.jpg')
+  if (system === 'darwin') {
+    execFileSync('screencapture', ['-x', '-t', 'jpg', file])
+    execFileSync('sips', ['-Z', '1600', '-s', 'formatOptions', '65', file], { stdio: 'ignore' })
+  } else if (system === 'win32') {
+    powershell(`Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+      $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+      $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+      [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+      $i.Save('${file}', [System.Drawing.Imaging.ImageFormat]::Jpeg)`)
+  } else execFileSync('import', ['-window', 'root', '-quality', '70', file], { env: l.env })
+})
+
+/** Memori Lavora beserta semua proses pembantunya, dalam MB, dengan ukuran yang ditampilkan pengelola tugas tiap sistem. */
+const memory = () => {
+  if (system === 'win32') {
+    const rows = JSON.parse(powershell(`@(Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -match '^(lavora|msedgewebview2)' } | Select-Object Name, WorkingSetPrivate) | ConvertTo-Json -Compress`) || '[]')
+    const all = [rows].flat()
+    return { proses: all.length, MB: Math.round(all.reduce((n, r) => n + Number(r.WorkingSetPrivate), 0) / 1048576) }
+  }
+  const pids = execFileSync('ps', ['-axo', 'pid=,command=']).toString().split('\n').filter((r) => /target\/debug\/lavora$|WebKit(Web|Network|GPU)Process|com\.apple\.WebKit/.test(r) && !/dbus-run/.test(r)).map((r) => r.trim().split(' ')[0])
+  if (system === 'linux') {
+    const kb = pids.map((p) => { try { return Number(/^Pss: +(\d+)/m.exec(execFileSync('cat', [`/proc/${p}/smaps_rollup`]).toString())[1]) } catch { return 0 } })
+    return { proses: pids.length, MB: Math.round(kb.reduce((a, b) => a + b, 0) / 1024) }
+  }
+  const unit = { KB: 1 / 1024, MB: 1, GB: 1024 }
+  const mb = pids.map((p) => { try { const m = /Footprint: ([\d.]+) (KB|MB|GB)/.exec(execFileSync('sudo', ['-n', 'footprint', p], { stdio: ['ignore', 'pipe', 'ignore'] }).toString()); return Number(m[1]) * unit[m[2]] } catch { return 0 } })
+  return { proses: pids.length, MB: Math.round(mb.reduce((a, b) => a + b, 0)) }
+}
+
+const ABILITIES = `(async () => {
+  const drm = async (name) => { try { await navigator.requestMediaKeySystemAccess(name, [{ initDataTypes: ['cenc', 'sinf', 'skd', 'keyids'], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]); return true } catch (e) { return e.name } }
+  const quick = (p) => Promise.race([Promise.resolve(p).catch((e) => e.name), new Promise((ok) => setTimeout(ok, 3000, 'tanpa jawaban'))])
+  window.lavoraKemampuan = {
+    ua: navigator.userAgent, aman: isSecureContext,
+    notifikasi: typeof Notification === 'undefined' ? 'tidak ada' : Notification.permission, push: 'PushManager' in window, pekerjaLayanan: 'serviceWorker' in navigator,
+    passkey: typeof PublicKeyCredential !== 'undefined' && await quick(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()),
+    berbagiLayar: !!navigator.mediaDevices?.getDisplayMedia, kamera: !!navigator.mediaDevices?.getUserMedia,
+    widevine: await quick(drm('com.widevine.alpha')), playready: await quick(drm('com.microsoft.playready.recommendation')), fairplay: await quick(drm('com.apple.fps')),
+    video: Object.fromEntries([['h264', 'video/mp4; codecs="avc1.42E01E"'], ['hevc', 'video/mp4; codecs="hvc1.1.6.L93.B0"'], ['vp9', 'video/webm; codecs="vp9"'], ['av1', 'video/mp4; codecs="av01.0.05M.08"']].map(([k, t]) => [k, document.createElement('video').canPlayType(t) || 'tidak'])),
+    webgl: !!document.createElement('canvas').getContext('webgl2'), webgpu: !!navigator.gpu, bahasa: navigator.language
+  }
+})(), 1`
+
+const l = await Lavora.start({ settings: { onboarded: true } })
+try {
+  await attempt('halaman tab baru', () => l.page('tab-baru', '1'))
+  await sleep(1800)
+  await shot(l, '1-tab-baru')
+  report.memori.awal = await attempt('memori awal', memory)
+
+  for (const url of ['https://id.wikipedia.org/wiki/Indonesia', 'https://github.com/', 'https://www.google.com/', 'https://www.youtube.com/']) {
+    await attempt(url, async () => {
+      await l.command('tab-baru')
+      const from = Date.now()
+      await l.shell(`window.__TAURI_INTERNALS__.invoke('shell',{name:'navigate',arg:${JSON.stringify(url)}}) && 1`)
+      const t = await until('halaman ' + url, async () => { const now = await l.tab(); return (now.problem || (!now.loading && now.url.startsWith('http') && now.title)) && now }, 25_000)
+      report.situs.push({ url: t.url, judul: t.title, masalah: t.problem?.cause ?? null, detail: t.problem?.detail ?? null, ms: Date.now() - from })
+    })
+  }
+  await attempt('penanda', () => l.shell(`window.__TAURI_INTERNALS__.invoke('shell', { name: 'bookmark-save', arg: { id: 0, url: 'https://id.wikipedia.org/', title: 'Wikipedia', folder: '' } }) && 1`))
+  await sleep(2500)
+  await shot(l, '2-situs')
+  await attempt('kemampuan', async () => {
+    await l.command('tab-baru')
+    await l.go(report.situs.find((x) => !x.masalah).url)
+    await l.web(ABILITIES)
+    report.kemampuan = await until('kemampuan', () => l.web('window.lavoraKemampuan ?? false'))
+  })
+  for (const [cmd, name] of [['pengaturan', '3-pengaturan'], ['terminal', '4-terminal']]) {
+    await attempt(cmd, () => l.command(cmd))
+    await sleep(2500)
+    await shot(l, name)
+  }
+} finally { await l.stop() }
+
+// Memori dengan banyak tab, memakai halaman yang sama di setiap sistem supaya bisa dibandingkan.
+const heavy = await site({ '/': '<title>Berat</title>' + '<p>isi halaman yang cukup panjang</p>'.repeat(4000) })
+const many = await Lavora.start({ settings: { onboarded: true, memory: 'otomatis' }, env: { LAVORA_UJI_CEPAT: '30' } })
+try {
+  for (let i = 0; i < 20; i++) {
+    await many.command('tab-baru')
+    await attempt('tab ' + i, () => many.go(heavy.url + '/?' + i))
+  }
+  await sleep(7000)
+  report.memori['20 tab'] = await attempt('memori 20 tab', memory)
+  report.memori['tab hidup'] = (await many.views()).filter((v) => v.label.startsWith('web-')).length
+} finally { await many.stop(); heavy.close() }
+
+writeFileSync(join(out, 'laporan.json'), JSON.stringify(report, null, 2))
+console.log(JSON.stringify(report, null, 2))

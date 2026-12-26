@@ -1,0 +1,32 @@
+# Potret Lavora di Mac dan Windows sungguhan untuk dilihat orang: gambar layar, situs nyata, kemampuan, dan memori.
+# Berjalan bila skripnya berubah, atau dijalankan sendiri dari tab Actions.
+name: Potret
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tests/potret.mjs, .github/workflows/potret.yml]
+permissions:
+  contents: read
+jobs:
+  # Nama pekerjaannya sama dengan di uji.yml supaya hasil rakitannya bisa dipakai bersama.
+  uji:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, save-if: false }
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
+      - run: node tests/potret.mjs potret
+      - uses: actions/upload-artifact@v7
+        with: { name: 'potret-${{ runner.os }}', path: potret, if-no-files-found: error }
