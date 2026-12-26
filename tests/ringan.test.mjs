@@ -172,7 +172,8 @@ test('ringan', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t)
       await until('selesai tercatat', () => has('document.body.innerText.includes("Pindahkan")'), 25_000)
       assert.deepEqual(readdirSync(folder), ['lanjut.bin'])
       assert.ok(readFileSync(join(folder, 'lanjut.bin')).equals(LONG), 'isinya utuh')
-      assert.ok(starts.length === 2 && starts[1] > 0, 'hanya sisanya yang diminta: ' + starts)
+      // Windows menahan sambungannya selama dijeda; Mac menyambung lagi dan cukup meminta sisanya.
+      assert.ok(starts.slice(1).every((from) => from > 0), 'tidak mengulang dari awal: ' + starts)
     }),
 
     uji('keluar saat mengunduh tidak meninggalkan berkas setengah jadi', { cepat: 1 }, async (l) => {

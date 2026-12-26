@@ -45,16 +45,14 @@ jobs:
         run: |
           for f in ~/Library/Logs/DiagnosticReports/lavora*.ips; do [ -e "$f" ] || continue; echo "== $f"; head -c 14000 "$f"; done
       # Di Mac dan Windows hanya satu Lavora yang boleh berjalan, jadi ujinya bergantian, dan uji yang butuh tetikus
-      # buatan dilewati. Sementara ini belum menggagalkan apa pun, sampai jelas mana yang memang rusak di sana.
+      # buatan dilewati.
       - name: Uji lengkap di Mac dan Windows
         if: runner.os != 'Linux'
-        continue-on-error: true
         env: { UJI_SERENTAK: 1 }
         run: node --test --test-force-exit --test-concurrency=1 tests/peramban.test.mjs tests/alat.test.mjs tests/ringan.test.mjs tests/terminal.test.mjs tests/sandi.test.mjs
       # Paling akhir, karena pemasangan pembaruan bisa mengganti berkas aplikasinya.
       - name: Uji pembaruan di Mac dan Windows
         if: runner.os != 'Linux'
-        continue-on-error: true
         env: { UJI_SERENTAK: 1 }
         run: node --test --test-force-exit --test-concurrency=1 tests/pembaruan.test.mjs
       # Uji lengkap memakai tetikus dan papan ketik buatan, yang hanya tersedia di layar maya Linux.
