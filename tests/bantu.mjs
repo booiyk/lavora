@@ -223,6 +223,7 @@ export class Lavora {
     this.#sweep()
     this.wm?.kill()
     this.x?.kill()
-    if (!keep) rmSync(this.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    // Proses yang sedang berhenti masih bisa menulis ke sini, dan percobaan ulang milik Node tidak menghapus berkas yang baru muncul.
+    if (!keep) await until('folder uji terhapus', () => { rmSync(this.home, { recursive: true, force: true }); return true }, 6000)
   }
 }
