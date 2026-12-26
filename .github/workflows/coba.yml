@@ -1,0 +1,39 @@
+# Sebagian uji di Mac atau Windows sungguhan, dijalankan sendiri dari tab Actions untuk mencari sebab kegagalan.
+name: Coba
+on:
+  workflow_dispatch:
+    inputs:
+      sistem: { type: choice, options: [windows-latest, macos-latest], default: windows-latest, required: true }
+      berkas: { type: string, default: tests/alat.test.mjs, required: true }
+      nama: { type: string, description: Pola nama uji; kosong berarti semua }
+      ulang: { type: number, default: 1, description: Berapa kali dijalankan }
+permissions:
+  contents: read
+jobs:
+  # Nama pekerjaannya sama dengan di uji.yml supaya hasil rakitannya bisa dipakai bersama.
+  uji:
+    strategy:
+      matrix:
+        os: ['${{ inputs.sistem }}']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, save-if: false }
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
+      - shell: bash
+        env:
+          UJI_SERENTAK: 1
+          UJI_HANYA: ${{ inputs.nama }}
+          BERKAS: ${{ inputs.berkas }}
+          ULANG: ${{ inputs.ulang }}
+        run: |
+          gagal=0
+          for i in $(seq 1 "$ULANG"); do node --test --test-force-exit --test-concurrency=1 --test-reporter=spec "$BERKAS" || gagal=1; done
+          exit $gagal

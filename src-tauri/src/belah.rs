@@ -135,6 +135,8 @@ impl Inti {
         let win = self.home(win, id);
         let Some(w) = self.win_mut(win) else { return };
         if w.partner().is_some_and(|t| t.id == id && t.problem.is_none()) && !w.theatre {
+            #[cfg(feature = "uji")]
+            eprintln!("fokus memindahkan perintah dari tab {} ke tab {id}", w.active);
             w.active = id;
             self.push(win);
         }

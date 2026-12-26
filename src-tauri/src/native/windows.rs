@@ -99,6 +99,8 @@ pub fn attach(view: &Webview, win: u32, tab: Option<u32>) {
             let Some(tab) = tab else { return Ok(()) };
             v.controller().add_GotFocus(
                 &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                    #[cfg(feature = "uji")]
+                    eprintln!("fokus diterima tab {tab}");
                     post(move |l| l.pane_focused(win, tab));
                     Ok(())
                 })),

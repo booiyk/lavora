@@ -135,8 +135,8 @@ test('alat', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) =
     uji('tangkapan layar', {}, async (l) => {
       await l.go(web.url + '/tinggi')
       const dir = join(l.home, 'Downloads')
-      const files = (n) => until(n + ' berkas', () => { const f = readdirSync(dir).filter((x) => x.endsWith('.png')).sort(); return f.length === n && f })
-      const size = await l.web('[innerWidth, innerHeight]')
+      const files = (n) => until(n + ' berkas', () => { const f = readdirSync(dir).filter((x) => /\.(png|pdf)$/.test(x)).sort(); return f.length === n && f })
+      const size = await l.web('[innerWidth, innerHeight].map((n) => Math.round(n * devicePixelRatio))')
       await l.command('tangkap')
       const [first] = await files(1)
       await until('daftar unduhan dan kabar', () => l.shell('/Tangkapan disimpan/.test(document.querySelector("#kabar")?.textContent)'))
@@ -144,7 +144,9 @@ test('alat', { concurrency: Number(process.env.UJI_SERENTAK ?? 3) }, async (t) =
       await l.command('tangkap-semua')
       const second = (await files(2)).find((f) => f !== first)
       await sleep(300)
-      assert.ok(png(join(dir, second))[1] > 3000, 'sampai ke bawah')
+      // Di Mac seluruh halaman menjadi PDF, karena WebKit hanya bisa memotret bagian yang terlihat.
+      if (process.platform === 'darwin') assert.equal(readFileSync(join(dir, second)).subarray(0, 4).toString(), '%PDF')
+      else assert.ok(png(join(dir, second))[1] > 3000, 'sampai ke bawah')
       await l.command('unduhan')
       await until('tercatat', async () => (await l.page('unduhan', 'document.querySelectorAll(".unduhan").length')) === 2)
     }),

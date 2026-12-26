@@ -35,6 +35,7 @@ export async function until(what, run, ms = 15_000) {
 
 /** Satu uji: Lavora dibuka, dipakai, lalu ditutup. Yang butuh tetikus buatan berhenti di titik itu dan tercatat dilewati. */
 export async function use(t, options, run) {
+  if (process.env.UJI_HANYA && !new RegExp(process.env.UJI_HANYA).test(t.name)) return t.skip('tidak dipilih')
   const l = await Lavora.start(options)
   try { await run(l) } catch (e) {
     if (e instanceof NoInput) return t.skip(e.message)
@@ -68,7 +69,9 @@ export class Lavora {
     const data = join(l.home, 'data', 'id.lavora.browser')
     mkdirSync(data, { recursive: true })
     mkdirSync(join(l.home, 'Downloads'), { recursive: true })
-    if (!home && settings) writeFileSync(join(data, 'pengaturan.json'), JSON.stringify(settings))
+    // Mac dan Windows punya folder unduhan sendiri; hasil uji tidak boleh jatuh ke folder milik pengguna.
+    const place = linux ? {} : { downloadDir: join(l.home, 'Downloads') }
+    if (!home && settings) writeFileSync(join(data, 'pengaturan.json'), JSON.stringify({ ...place, ...settings }))
     for (const [name, body] of Object.entries(files)) writeFileSync(join(data, name), body)
     l.data = data
     l.display = `:${n}`
@@ -200,8 +203,19 @@ export class Lavora {
     try { linux ? process.kill(-this.p.pid, 'SIGKILL') : this.p.kill('SIGKILL') } catch {}
   }
 
+  /** Jendela profil lain adalah proses sendiri. Di Linux ia ikut berhenti bersama kelompok prosesnya. */
+  #sweep() {
+    try {
+      if (process.platform === 'darwin') execFileSync('pkill', ['-9', '-f', BIN], { stdio: 'ignore' })
+      if (process.platform === 'win32') {
+        execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-Process lavora -ErrorAction SilentlyContinue | Where-Object Path -eq '${BIN}' | Stop-Process -Force`], { stdio: 'ignore' })
+      }
+    } catch {}
+  }
+
   async stop({ keep = false } = {}) {
     await this.quit()
+    this.#sweep()
     this.wm?.kill()
     this.x?.kill()
     if (!keep) rmSync(this.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
