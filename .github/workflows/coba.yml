@@ -1,9 +1,9 @@
-# Sebagian uji di Mac atau Windows sungguhan, dijalankan sendiri dari tab Actions untuk mencari sebab kegagalan.
+# Sebagian uji di mesin GitHub, dijalankan sendiri dari tab Actions untuk mencari sebab kegagalan.
 name: Coba
 on:
   workflow_dispatch:
     inputs:
-      sistem: { type: choice, options: [windows-latest, macos-latest], default: windows-latest, required: true }
+      sistem: { type: choice, options: [windows-latest, macos-latest, ubuntu-24.04], default: windows-latest, required: true }
       berkas: { type: string, default: tests/alat.test.mjs, required: true }
       nama: { type: string, description: Pola nama uji; kosong berarti semua }
       ulang: { type: number, default: 1, description: Berapa kali dijalankan }
@@ -29,16 +29,21 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: src-tauri, save-if: false }
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev xvfb openbox xdotool dbus-x11 imagemagick xterm
       - run: npm ci
       - run: npm run build
       - run: cargo build --manifest-path src-tauri/Cargo.toml --features uji
       - shell: bash
         env:
-          UJI_SERENTAK: 1
+          # Sama dengan di uji.yml: bergantian di Mac dan Windows, berdua di Linux.
+          UJI_SERENTAK: ${{ runner.os == 'Linux' && 2 || 1 }}
           UJI_HANYA: ${{ inputs.nama }}
           BERKAS: ${{ inputs.berkas }}
           ULANG: ${{ inputs.ulang }}
         run: |
           gagal=0
-          for i in $(seq 1 "$ULANG"); do node --test --test-force-exit --test-concurrency=1 --test-reporter=spec $BERKAS || gagal=1; done
+          for i in $(seq 1 "$ULANG"); do node --test --test-force-exit --test-concurrency="$UJI_SERENTAK" --test-reporter=spec $BERKAS || gagal=1; done
           exit $gagal
