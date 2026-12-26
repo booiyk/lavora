@@ -236,7 +236,8 @@ mod tests {
         } });
         std::fs::write(dir.join("Bookmarks"), marks.to_string()).unwrap();
         let db = Connection::open(dir.join("History")).unwrap();
-        let t = (now() - 1000 + CHROME_EPOCH) * 1000;
+        let when = now() - 1000;
+        let t = (when + CHROME_EPOCH) * 1000;
         db.execute_batch(&format!(
             "CREATE TABLE urls(id INTEGER PRIMARY KEY, url, title, hidden); CREATE TABLE visits(id INTEGER PRIMARY KEY, url, visit_time);
              INSERT INTO urls VALUES (1, 'https://a.id/', 'A', 0), (2, 'chrome://settings/', '', 0), (3, 'https://iklan.id/', '', 1);
@@ -250,7 +251,7 @@ mod tests {
         let got = read(&all[0]).unwrap();
         assert_eq!(got.bookmarks.iter().map(|b| (b.title.as_str(), b.folder.as_str())).collect::<Vec<_>>(), [("A", ""), ("https://b.id/", "Resep"), ("C", "Kue")]);
         assert_eq!(got.visits.len(), 1, "yang lama, tersembunyi, dan halaman peramban dilewati");
-        assert!((now() - got.visits[0].2 - 1000).abs() < 500);
+        assert_eq!(got.visits[0].2, when);
         drop(db);
         std::fs::remove_dir_all(root).unwrap();
     }
